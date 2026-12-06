@@ -1,0 +1,31 @@
+# Por padrão nada é incluído; só código e arquivos de build explicitamente permitidos.
+*
+!*/
+!*.c
+!*.h
+!*.java
+!*.gradle
+!*.properties
+!*.xml
+!*.sh
+!*.bat
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/SDL2-LICENSE.txt
+!/android/goldenaxe/gradlew
+!/android/goldenaxe/gradle/wrapper/gradle-wrapper.jar
+
+# Pastas locais e saídas sempre ficam fora, mesmo quando contêm extensões acima.
+/rom/
+/data/
+/build/
+/third_party/
+/android/nb/
+/android/goldenaxe/.gradle/
+/android/goldenaxe/build/
+/android/goldenaxe/app/build/
+/android/goldenaxe/app/src/main/assets/
+/android/goldenaxe/app/src/main/jniLibs/
+/android/goldenaxe/local.properties
+__pycache__/

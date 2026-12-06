@@ -1,0 +1,32 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "org.libsdl.app"
+    compileSdkVersion 34
+    defaultConfig {
+        applicationId "org.goldenaxe.recomp"
+        minSdkVersion 26
+        targetSdkVersion 34
+        versionCode 1
+        versionName "0.1-teste"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    sourceSets.main {
+        jniLibs.srcDirs = ['src/main/jniLibs']
+    }
+    androidResources {
+        noCompress 'png', 'bin', 'ref', 'txt'
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+}
