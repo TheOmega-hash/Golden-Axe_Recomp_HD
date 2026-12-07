@@ -13,6 +13,8 @@ void    ga_pad_event(const SDL_Event *e);
 uint8_t ga_pad_buttons(void);                 /* 0xFF = nada apertado */
 /* draws the touch controller over the frame (on renderer, in pixels) */
 void    ga_pad_draw(SDL_Renderer *r, int hd_on, int heroi);
+/* Button labels follow the menu language: 0 pt, 1 en, 2 es, 3 fr (-1 = system language). */
+void    ga_pad_set_lang(int lang);
 int     ga_pad_take_hd_toggle(void);
 /* 1 = show touch controller (Android without physical controller, or touched) */
 int     ga_pad_visible(void);

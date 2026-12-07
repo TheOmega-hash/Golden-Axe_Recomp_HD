@@ -198,6 +198,8 @@ static const char *GLIFO(char c)
     case 'G': return "01111100001000010111100011000101111";
     case 'I': return "11111001000010000100001000010011111";
     case 'L': return "10000100001000010000100001000011111";
+    case 'J': return "00111000100001000010100101001001100";
+    case 'K': return "10001100101010011000101001001010001";
     case 'M': return "10001110111010110101100011000110001";
     case 'O': return "01110100011000110001100011000101110";
     case 'P': return "11110100011000111110100001000010000";
@@ -301,6 +303,29 @@ static void icone_acao(SDL_Renderer *r, const Circ *b, int tipo, int heroi)
     }
 }
 
+static int pad_lang = -1;
+
+/* system language (same rule as the title menu): pt, en, es, fr; anything else -> English */
+static int pad_lang_auto(void)
+{
+    int lang = 1;
+    SDL_Locale *loc = SDL_GetPreferredLocales();
+    if (loc) {
+        for (SDL_Locale *l = loc; l->language; l++) {
+            const char *s = l->language;
+            int k = !strncmp(s, "pt", 2) ? 0 : !strncmp(s, "en", 2) ? 1 : !strncmp(s, "es", 2) ? 2 : !strncmp(s, "fr", 2) ? 3 : -1;
+            if (k >= 0) { lang = k; break; }
+        }
+        SDL_free(loc);
+    }
+    return lang;
+}
+
+void ga_pad_set_lang(int lang)
+{
+    pad_lang = lang;
+}
+
 void ga_pad_draw(SDL_Renderer *r, int hd_on, int heroi)
 {
     Circ dp, a, b, c;
@@ -342,7 +367,11 @@ void ga_pad_draw(SDL_Renderer *r, int hd_on, int heroi)
     {
         const Circ *bt[3] = { &a, &b, &c };
         const uint8_t mk[3] = { 0x40, 0x10, 0x20 };
-        const char *nm[3] = { "MAGIA", "ATAQUE", "PULO" };
+        static const char *NM[4][3] = {
+            { "MAGIA", "ATAQUE", "PULO" }, { "MAGIC", "ATTACK", "JUMP" },
+            { "MAGIA", "ATAQUE", "SALTO" }, { "MAGIE", "ATTAQUE", "SAUT" } };
+        if (pad_lang < 0 || pad_lang > 3) pad_lang = pad_lang_auto();   /* not chosen yet: system language */
+        const char *const *nm = NM[pad_lang];
         for (int k = 0; k < 3; k++) {
             int on = !(v & mk[k]);
             SDL_SetRenderDrawColor(r, on ? 228 : 28, on ? 161 : 27, on ? 70 : 35, on ? 210 : 150);

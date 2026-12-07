@@ -223,6 +223,73 @@ static const MenuText TEXTOS[4] = {
     {"JUEGO NORMAL", "INICIAR CON SELECCIÓN", "Héroe", "Fase", "Escenario HD", "Héroes HD", "Pantalla", "Resolución HD", "Idioma", "Salir", "Sí", "No", "Flechas: elegir y cambiar", "Enter: confirmar    Esc: salir", {"Bárbaro: espada y fuerza", "Amazona: magia de fuego", "Enano: hacha y resistencia"}},
     {"JEU NORMAL", "JOUER AVEC SÉLECTION", "Héros", "Niveau", "Décor HD", "Héros HD", "Plein écran", "Résolution HD", "Langue", "Quitter", "Oui", "Non", "Flèches : choisir et changer", "Entrée : valider    Échap : quitter", {"Barbare : épée et force", "Amazone : magie du feu", "Nain : hache et endurance"}}
 };
+/* ---- language flags (drawn in code, 4x4 supersampling) ---------------- */
+static uint32_t flag_color(int lang, float u, float v)   /* u,v in [0,1) */
+{
+    switch (lang) {
+    case 0: {                                             /* Brazil */
+        float du = u - 0.5f, dv = v - 0.5f;
+        float r2 = (du * 1.5f) * (du * 1.5f) + dv * dv;
+        if (r2 < 0.30f * 0.30f) {
+            float band = dv + 0.10f - du * 0.35f;         /* white band across the globe */
+            return (band > -0.025f && band < 0.025f) ? 0xFFFFFFFFu : 0xFF002776u;
+        }
+        if (fabsf(du) / 0.42f + fabsf(dv) / 0.38f < 1.0f) return 0xFFFFDF00u;
+        return 0xFF009C3Bu;
+    }
+    case 1: {                                             /* United Kingdom */
+        float x = u * 2.0f - 1.0f, y = v * 2.0f - 1.0f;   /* -1..1, aspect 3:2 */
+        float ax = fabsf(x), ay = fabsf(y);
+        float d1 = fabsf(x * 0.6667f - y), d2 = fabsf(x * 0.6667f + y);
+        if (ax < 0.10f || ay < 0.15f) return 0xFFC8102Eu;  /* red cross */
+        if (ax < 0.17f || ay < 0.26f) return 0xFFFFFFFFu;  /* white cross */
+        if ((x * y > 0 ? d1 : d2) < 0.07f) return 0xFFC8102Eu; /* red diagonal */
+        if (d1 < 0.18f || d2 < 0.18f) return 0xFFFFFFFFu;  /* white diagonal */
+        return 0xFF012169u;
+    }
+    case 2:                                               /* Spain */
+        return (v < 0.25f || v >= 0.75f) ? 0xFFAA151Bu : 0xFFF1BF00u;
+    default:                                              /* France */
+        return u < 1.0f / 3 ? 0xFF0055A4u : u < 2.0f / 3 ? 0xFFFFFFFFu : 0xFFEF4135u;
+    }
+}
+
+static void draw_flag(uint32_t *fb, int x0, int y0, int w, int h, int lang)
+{
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            unsigned r = 0, g = 0, b = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++) {
+                    uint32_t c = flag_color(lang, (x + (sx + 0.5f) / 4) / w, (y + (sy + 0.5f) / 4) / h);
+                    r += (c >> 16) & 0xFF; g += (c >> 8) & 0xFF; b += c & 0xFF;
+                }
+            int px = x0 + x, py = y0 + y;
+            if (px >= 0 && px < MW && py >= 0 && py < MH)
+                fb[py * MW + px] = 0xFF000000u | ((r / 16) << 16) | ((g / 16) << 8) | (b / 16);
+        }
+    rect(fb, x0 - 1, y0 - 1, w + 2, 1, 0xC0000000u);           /* thin dark frame */
+    rect(fb, x0 - 1, y0 + h, w + 2, 1, 0xC0000000u);
+    rect(fb, x0 - 1, y0, 1, h, 0xC0000000u);
+    rect(fb, x0 + w, y0, 1, h, 0xC0000000u);
+}
+
+/* First launch: language from the operating system (pt, en, es, fr); anything else -> English. */
+int ga_menu_lang_auto(void)
+{
+    int lang = 1;
+    SDL_Locale *loc = SDL_GetPreferredLocales();
+    if (loc) {
+        for (SDL_Locale *l = loc; l->language; l++) {
+            const char *s = l->language;
+            int k = !strncmp(s, "pt", 2) ? 0 : !strncmp(s, "en", 2) ? 1 : !strncmp(s, "es", 2) ? 2 : !strncmp(s, "fr", 2) ? 3 : -1;
+            if (k >= 0) { lang = k; break; }
+        }
+        SDL_free(loc);
+    }
+    return lang;
+}
+
 static const char *IDIOMAS[4] = {"Português", "English", "Español", "Français"};
 static const char *HEROI_ARQ[3] = {"char_ax.png", "char_tyris.png", "char_gilius.png"};
 
@@ -279,7 +346,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
 #endif
     for (int i = 0; i < N_IT; i++) item_y[i] = row_start + i * row_step;
     if (c->resolucao != 6) c->resolucao = 4;
-    if (c->idioma < 0 || c->idioma >= 4) c->idioma = 0;
+    if (c->idioma < 0 || c->idioma >= 4) c->idioma = ga_menu_lang_auto();
     if (c->inicio < 0) c->inicio = 0;      /* "Start" is now just a phase; menus = own button */
     char nome[64];
 
@@ -514,7 +581,11 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             }
             const Fonte *label_font = &fg;
             if (texto_w(&fg, rot) > 410 || (v[0] && texto_w(&fg, rot) + texto_w(&fg, v) + 90 > 416)) label_font = &fp;
-            texto(fb, label_font, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
+            if (i == IT_IDIOMA) {                      /* flag first: findable in any language */
+                draw_flag(fb, 500, y + 3, 42, 28, c->idioma);
+                texto(fb, &fp, 554, y + 4, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
+            } else
+                texto(fb, label_font, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
             if (v[0]) {
                 int vw = texto_w(&fg, v);
                 int vx = MW - 44 - vw;

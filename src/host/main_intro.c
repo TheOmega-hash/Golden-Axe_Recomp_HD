@@ -929,6 +929,7 @@ static void present(IntroHost *h)
     SDL_RenderClear(h->ren);
     if (video_viewport(h, &dst))
         SDL_RenderCopy(h->ren, h->tex, NULL, &dst);
+    ga_pad_set_lang(h->menu_idioma);
     ga_pad_draw(h->ren, h->hd_tex_on && h->hd_bg_on && !h->vdp.objhd_off,
                 h->mach ? h->mach->ram[0xFE83] : 0);                  /* controle de toque por cima */
     SDL_RenderPresent(h->ren);
@@ -1524,7 +1525,7 @@ static void cfg_load(IntroHost *h)
         if (!strcmp(key, "hd_render_scale")) {
             h->hd_render_scale = atoi(val) == 6 ? 6 : 4;
         } else if (!strcmp(key, "menu_idioma")) {
-            int v = atoi(val); h->menu_idioma = v >= 0 && v < 4 ? v : 0;
+            int v = atoi(val); h->menu_idioma = v >= 0 && v < 4 ? v : -1;
         } else if (!strcmp(key, "scale")) {
             int v = atoi(val);
             if (v < 1) v = 1;
@@ -4725,6 +4726,7 @@ int main(int argc, char **argv)
     ga_android_prepare();              /* copia os assets e entra na pasta */
 #endif
     memset(&h, 0, sizeof h);
+    h.menu_idioma = -1;                 /* not chosen yet: follow the system language */
     h.scale = 3;
     h.hd_render_scale = 4;
     h.integer_scale = 1;
@@ -5299,6 +5301,7 @@ int main(int argc, char **argv)
             (h.menu_mode == 0 && !h.start_scene_set)) {
             GaMenuChoice mc;
             mc.resolucao = h.hd_render_scale;
+            if (h.menu_idioma < 0) h.menu_idioma = ga_menu_lang_auto();
             mc.idioma = h.menu_idioma;
             mc.heroi = 0;
             mc.inicio = 0;

@@ -7,8 +7,8 @@ android {
         applicationId "org.goldenaxe.recomp"
         minSdkVersion 26
         targetSdkVersion 34
-        versionCode 1
-        versionName "0.1-teste"
+        versionCode 2
+        versionName "0.7-test"
     }
     buildTypes {
         release {
