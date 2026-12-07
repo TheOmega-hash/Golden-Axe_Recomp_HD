@@ -5298,7 +5298,7 @@ int main(int argc, char **argv)
                SCR_H * h.render_scale);
         /* menu de abertura HD (src/host/ga_menu.c): herói, fase, HD, tela cheia */
         if (h.menu_mode == 1 ||
-            (h.menu_mode == 0 && !h.start_scene_set && dir_exists("data/menu"))) {
+            (h.menu_mode == 0 && !h.start_scene_set)) {
             GaMenuChoice mc;
             mc.idioma = h.menu_idioma;
             mc.heroi = 0;

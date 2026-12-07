@@ -1,5 +1,6 @@
 /* ga_menu.c — menu de abertura HD. Ver ga_menu.h. */
 #include "ga_menu.h"
+#include "ga_font.h"
 #include "../core/png.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,7 +93,11 @@ static int fonte_load(Fonte *f, const char *dir, const char *nome)
     char p[1024];
     FILE *fp;
     snprintf(p, sizeof p, "%s.png", nome);
-    if (!img_load(&f->a, dir, p)) return 0;
+    if (!img_load(&f->a, dir, p)) {
+        f->cw = !strcmp(nome, "fonte_g") ? 24 : 16;
+        f->ch = f->cw; for (int i = 0; i < 224; i++) f->larg[i] = f->cw;
+        return 0;
+    }
     snprintf(p, sizeof p, "%s/%s.txt", dir, nome);
     if (!(fp = fopen(p, "r"))) return 0;
     if (fscanf(fp, "%d %d", &f->cw, &f->ch) != 2) { fclose(fp); return 0; }
@@ -123,7 +128,21 @@ static int texto_w(const Fonte *f, const char *s)
 static void texto(uint32_t *fb, const Fonte *f, int x, int y, const char *s, uint32_t cor, int sombra)
 {
     int c;
-    if (!f->a.px) return;
+    if (!f->a.px) {
+        int scale = f->cw / 8;
+        while (*s) {
+            c = prox(&s);
+            if (c >= 192 && c <= 197) c = 'A'; else if (c >= 224 && c <= 229) c = 'a';
+            else if (c == 199 || c == 231) c = 'C'; else if ((c >= 200 && c <= 203) || (c >= 232 && c <= 235)) c = 'E';
+            else if ((c >= 204 && c <= 207) || (c >= 236 && c <= 239)) c = 'I'; else if (c == 209 || c == 241) c = 'N';
+            else if ((c >= 210 && c <= 214) || (c >= 242 && c <= 246)) c = 'O'; else if ((c >= 217 && c <= 220) || (c >= 249 && c <= 252)) c = 'U';
+            const uint8_t *g = ga_font_glyph(c);
+            for (int gy=0; gy<8; gy++) for (int gx=0; gx<8; gx++) if (g[gy] & (0x80 >> gx))
+                rect(fb, x + gx * scale, y + gy * scale, scale, scale, cor);
+            x += f->cw;
+        }
+        return;
+    }
     if (sombra) texto(fb, f, x + 2, y + 2, s, 0xC0000000u, 0);
     while (*s) {
         c = prox(&s);
@@ -334,7 +353,9 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
                 rect(fb, 478, y - 6, MW - 498, 48, (pul << 24) | 0x00C89020u);
                 rect(fb, 478, y - 6, 4, 48, 0xFFFFD060u);
             }
-            texto(fb, (i == IT_JOGAR || i == IT_MENUS) && texto_w(&fg, rot) > 410 ? &fp : &fg, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
+            const Fonte *label_font = &fg;
+            if (texto_w(&fg, rot) > 410 || (v[0] && texto_w(&fg, rot) + texto_w(&fg, v) + 90 > 416)) label_font = &fp;
+            texto(fb, label_font, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
             if (v[0]) {
                 int vw = texto_w(&fg, v);
                 int vx = MW - 44 - vw;
