@@ -17,13 +17,28 @@ $hd.Text = 'Baixar ou atualizar texturas HD'
 $form.Controls.Add($hd)
 $release = New-Object System.Windows.Forms.Button
 $release.SetBounds(20,95,400,38)
-$release.Text = 'Abrir página de novas versões'
+$release.Text = 'Baixar nova versão para Windows'
 $form.Controls.Add($release)
 $play = New-Object System.Windows.Forms.Button
 $play.SetBounds(20,140,400,38)
 $play.Text = 'Continuar para o jogo'
 $form.Controls.Add($play)
-$release.Add_Click({ Start-Process 'https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases' })
+$release.Add_Click({
+  try {
+    $release.Enabled=$false; $label.Text='Consultando novas versões...'; $form.Refresh()
+    $info=Invoke-RestMethod -Uri 'https://api.github.com/repos/TheOmega-hash/Golden-Axe_Recomp_HD/releases/latest' -Headers @{'User-Agent'='Golden-Axe-Recomp-HD'} -TimeoutSec 30
+    $asset=$info.assets | Where-Object { $_.name -match '(?i)windows.*\.zip$' -and $_.browser_download_url -match '^https://github\.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases/download/' } | Select-Object -First 1
+    if (!$asset) { throw 'Nenhum pacote Windows disponível na release.' }
+    $save=New-Object System.Windows.Forms.SaveFileDialog; $save.FileName=$asset.name; $save.Filter='Arquivo ZIP (*.zip)|*.zip'
+    if ($save.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) {
+      $label.Text='Baixando nova versão...'; $form.Refresh()
+      $client=New-Object System.Net.WebClient
+      try { $client.DownloadFile($asset.browser_download_url, $save.FileName) } finally { $client.Dispose() }
+      [Windows.Forms.MessageBox]::Show('Download concluído. Extraia o ZIP para usar a nova versão.','Golden Axe') | Out-Null
+    }
+  } catch { [Windows.Forms.MessageBox]::Show(('Não foi possível baixar a versão: ' + $_.Exception.Message),'Versão indisponível') | Out-Null }
+  finally { $label.Text='Downloads opcionais'; $release.Enabled=$true }
+})
 $play.Add_Click({ $form.Close() })
 $hd.Add_Click({
   $temp = Join-Path $base ('hd-download-' + [Guid]::NewGuid().ToString('N'))

@@ -51,4 +51,4 @@ O código Java do SDL2 incluído em `android/goldenaxe/app/src/main/java/org/lib
 
 O Android oferece a opção **Baixar ou atualizar texturas HD** na tela inicial. No Windows, o gerenciador aparece ao iniciar `goldenaxe.exe` sem argumentos; mantenha `downloads.ps1` junto ao executável. O pacote é baixado separadamente, validado por SHA-256 e instalado em `data/`.
 
-O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. Enquanto o repositório estiver privado, o download sem autenticação não estará disponível. A opção **Novas versões** abre a página de releases no navegador; a atualização automática ainda não está implementada. A ROM deve ser escolhida pelo usuário e não faz parte dos pacotes.
+O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. Enquanto o repositório estiver privado, o download sem autenticação não estará disponível. A opção **Novas versões** oferece o download do APK ou do ZIP Windows da release mais recente; a instalação é manual. A ROM deve ser escolhida pelo usuário e não faz parte dos pacotes.
