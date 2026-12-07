@@ -1,36 +1,36 @@
-/* ga_mode_duel.c — modos 13..15 ($49B2/$4B64/$4E46): THE DUEL
- * Cada linha cita o endereço da ROM original (cartucho CRC32 E8182B90) e a
- * tela é conferida quadro a quadro contra a ROM pelo oráculo de tela
- * (tools/oracle_modo.py + src/tools/modo_paridade.c). Ver ga_modes.c para o
- * padrão (`bset #7,$C172 / beq <init>`) e os auxiliares.
+/* ga_mode_duel.c — modes 13..15 ($49B2/$4B64/$4E46): THE DUEL
+ * Each line cites the address of the original ROM (cartridge CRC32 E8182B90) and
+ * the screen is checked frame by frame against the ROM by the screen oracle
+ * (tools/oracle_modo.py + src/tools/modo_paridade.c). See ga_modes.c for the
+ * standard (`bset #7,$C172 / beq <init>`) and the helpers.
  *
- * Fluxo do THE DUEL (menu do título: $C104 bit1; a seleção pede o modo 13 em
+ * THE DUEL flow (title menu: $C104 bit1; selection requests mode 13 in
  * $4108):
- *   modo 13 ($49B2) — apresentação da luta: o número da luta ($FE2A + 1, BCD,
- *       no plano B), o texto 0 da tabela $3A1BC e as figuras do jogador e do
- *       adversário da vez ($FE2B, roteiro $13888) montadas no init; $12C
- *       quadros ou um botão e pede o modo 14 ($49DA).
- *   modo 14 ($4B64) — a luta: arena (cena $20/4 = 8), jogadores do $12E0, o
- *       adversário vem do spawner ($C27A = $3832E[$FE2B]); o relógio ($FE72,
- *       BCD) é o $4BD0 e o VBlank do modo ($4E40 -> $203A) redesenha as
- *       barras de vida. Termina ($4BB6) quando alguém cai e pede o modo 15.
- *   modo 15 ($4E46) — resultado: na vitória do 1P soma os pontos ($37C4),
- *       avança o adversário e volta direto ao modo 13 ($4F2E); na derrota (ou
- *       no fim dos 12 adversários) mostra a mensagem e pede o placar (modo 8)
- *       ou o final (modo 12, $C320).
+ *   mode 13 ($49B2) — fight presentation: fight number ($FE2A + 1, BCD,
+ *       on plane B), text 0 from table $3A1BC and the current player and
+ *       opponent figures ($FE2B, script $13888) assembled in init; $12C
+ *       frames or a button and requests mode 14 ($49DA).
+ *   mode 14 ($4B64) — the fight: arena (scene $20/4 = 8), players from $12E0, the
+ *       opponent comes from the spawner ($C27A = $3832E[$FE2B]); the clock ($FE72,
+ *       BCD) is $4BD0 and the mode VBlank ($4E40 -> $203A) redraws the
+ *       health bars. Ends ($4BB6) when someone falls and requests mode 15.
+ *   mode 15 ($4E46) — result: on 1P victory sums points ($37C4),
+ *       advances the opponent and goes directly back to mode 13 ($4F2E); on defeat (or
+ *       after 12 opponents) shows the message and requests the scoreboard (mode 8)
+ *       or the ending (mode 12, $C320).
  *
- * As rotinas auxiliares `static` de outros arquivos foram copiadas aqui (com
- * o endereço da ROM), conforme o roteiro: o original não muda.
+ * The `static` helper routines from other files were copied here (with
+ * the ROM address), as per the script: the original does not change.
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
 /* ------------------------------------------------------------------ */
-/* Auxiliares (cópias fiéis das rotinas da ROM)                        */
+/* Helpers (faithful copies of ROM routines)                        */
 /* ------------------------------------------------------------------ */
 
-/* abcd / sbcd de um byte com X = 0 (`move.w #0,ccr` antes): soma/subtrai
- * em BCD como o 68000 faz para dígitos válidos. */
+/* abcd / sbcd of a byte with X = 0 (`move.w #0,ccr` before): sums/subtracts
+ * in BCD as the 68000 does for valid digits. */
 static u8 duel_abcd(u8 dst, u8 src) {
     int lo = (dst & 0x0F) + (src & 0x0F);
     int hi = (dst >> 4) + (src >> 4);
@@ -47,8 +47,8 @@ static u8 duel_sbcd(u8 dst, u8 src) {
     return (u8)((hi << 4) | (lo & 0x0F));
 }
 
-/* $3468: comando de música SEM o teste do $345E — sempre escreve em
- * $A01C05 e guarda em $C126 (o barramento do Z80 é pedido/solto em volta). */
+/* $3468: music command WITHOUT the $345E test — always writes to
+ * $A01C05 and stores in $C126 (the Z80 bus is requested/released around). */
 static void duel_sound_3468(GaMachine *m, u8 d7) {
     ga_write16(m, 0xA11100, 0x0100);              /* $3468 */
     ga_write8(m, 0xA01C05, d7);                   /* $347A */
@@ -57,8 +57,8 @@ static void duel_sound_3468(GaMachine *m, u8 d7) {
     /* $348C andi.w #$F8FF,sr */
 }
 
-/* $2E60: Nemesis em `pos` para o endereço corrente do VDP (o chamador já
- * emitiu o comando); grava também a tabela de códigos em $C900 ($2F1C). */
+/* $2E60: Nemesis in `pos` for the current VDP address (the caller already
+ * issued the command); also writes the code table in $C900 ($2F1C). */
 static void duel_nemesis_vdp(GaMachine *m, u32 pos) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -70,7 +70,7 @@ static void duel_nemesis_vdp(GaMachine *m, u32 pos) {
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $2E72: Nemesis com destino na RAM (a4, auto-incremento). */
+/* $2E72: Nemesis with destination in RAM (a4, auto-increment). */
 static void duel_nemesis_ram(GaMachine *m, u32 pos, u32 dst) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -82,8 +82,8 @@ static void duel_nemesis_ram(GaMachine *m, u32 pos, u32 dst) {
         ga_write8(m, dst + i, buf[i]);
 }
 
-/* $2D90: paleta (a6 na ROM: offset, contagem-1, palavras) para $C000+off,
- * SEM o `bset #0,$C17C` do $2D8A. */
+/* $2D90: palette (a6 in ROM: offset, count-1, words) to $C000+off,
+ * WITHOUT the `bset #0,$C17C` of $2D8A. */
 static void duel_pal_c000(GaMachine *m, u32 a6) {
     u32 off = ga_read8(m, a6);                    /* $2D94 */
     u16 n = ga_read8(m, a6 + 1);                  /* $2D9C */
@@ -118,7 +118,7 @@ static void duel_sprites_clear(GaMachine *m) {
     ga_vdp_fill(m, 0x68000002u, 0x140, 0);        /* $2B34..$2B3E bra $2B64 */
 }
 
-/* $4FA0: limpa a tela (tela desligada, hscroll[0], VSRAM, sprites, plano B). */
+/* $4FA0: clears the screen (screen off, hscroll[0], VSRAM, sprites, plane B). */
 static void duel_clear_screen(GaMachine *m) {
     u32 i;
     /* $4FA0 ori.w #$700,sr */
@@ -135,9 +135,9 @@ static void duel_clear_screen(GaMachine *m) {
     ga_vdp_fill(m, 0x60000003u, 0x2000, 0);       /* $4FB4 bra $2B4C: plano B */
 }
 
-/* $36F0: fonte do HUD — preenche o plano A (VRAM $C000, $800 longs) com
- * $855E | (d1 & $6000) e escreve o bloco $55E (VRAM $ABC0) pelo $3722/$2DDC
- * com os dois longs de $3744: bit 1 -> nibble d1.b, bit 0 -> nibble d2 = 0. */
+/* $36F0: HUD font — fills plane A (VRAM $C000, $800 longs) with
+ * $855E | (d1 & $6000) and writes the $55E block (VRAM $ABC0) via $3722/$2DDC
+ * with the two longs of $3744: bit 1 -> nibble d1.b, bit 0 -> nibble d2 = 0. */
 static void duel_font_setup(GaMachine *m, u16 d1) {
     u16 d2 = (u16)(d1 & 0x6000);                  /* $36F4/$36F6 */
     u16 d5 = (u16)(0x855E | d2);                  /* $36FC..$3706 */
@@ -168,9 +168,9 @@ static void duel_font_setup(GaMachine *m, u16 d1) {
     }
 }
 
-/* $3506: wipe de tela cheia — 14 passadas (d1 = $D), 4 VBlanks cada ($CBE
- * com d0 = 1); o retângulo cresce de 2 em 2 e a tabela anda $10 para trás a
- * partir de $36E0. O $5970 de cada espera só age no modo $18. */
+/* $3506: full-screen wipe — 14 passes (d1 = $D), 4 VBlanks each ($CBE
+ * with d0 = 1); the rectangle grows by 2 every 2 and the table walks $10
+ * backwards starting from $36E0. The $5970 wait of each only acts in mode $18. */
 static void duel_wipe_full(GaMachine *m) {
     int d1, d7;
     u16 d3 = 0x0001, d4 = 0x000D;                 /* $3508/$350A */
@@ -184,7 +184,7 @@ static void duel_wipe_full(GaMachine *m) {
             m->ram[0xC1B3] = (u8)(m->ram[0xC1B3] - 8);   /* $352E */
         for (d7 = 3; d7 >= 0; d7--) {             /* $3524/$353C dbra d7 */
             ga_wait_vblank_n(m, 1);               /* $3532 moveq #1,d0 / bsr $CBE */
-            /* $3538 bsr $5970: só no modo $18 ($C172 = $8018) — nada aqui */
+            /* $3538 bsr $5970: only in mode $18 ($C172 = $8018) — nothing here */
         }
         a5 -= 0x10;                               /* $3540 */
         d3 = (u16)(d3 + 2);                       /* $3544 */
@@ -193,14 +193,14 @@ static void duel_wipe_full(GaMachine *m) {
     }
 }
 
-/* $4E2E: texto d0 da tabela $3A1BC (longs) pelo $2E10 com d6 = 0: long =
- * comando, bytes até $FF ($FE desce uma linha). */
+/* $4E2E: text d0 from table $3A1BC (longs) via $2E10 with d6 = 0: long =
+ * command, bytes until $FF ($FE drops a line). */
 static void duel_text(GaMachine *m, u16 d0) {
     u32 a6 = ga_read32(m, 0x3A1BCu + (u32)(s16)d0);   /* $4E2E/$4E34 */
     ga_emit_commands_base(m, &a6, 0);             /* $4E38 move.w #0,d6 / bra $2E10 */
 }
 
-/* $8628: a1 = tabela de animações +$E [d0 (+$7C se virado)]. */
+/* $8628: a1 = animation table +$E [d0 (+$7C if flipped)]. */
 static u32 duel_anim_entry(GaMachine *m, u32 a0, u16 *pd0) {
     u16 d0 = *pd0;
     u32 a1 = ga_read32(m, a0 + 0x0E);             /* $8628 */
@@ -210,9 +210,9 @@ static u32 duel_anim_entry(GaMachine *m, u32 a0, u16 *pd0) {
     return ga_read32(m, a1 + (u32)(s32)(s16)d0);  /* $8638 */
 }
 
-/* $8642 (e $863E com o `clr.b $14` antes): posiciona a animação d0 no quadro
- * +$14. O índice do quadro é `move.b $14,d0 / asl.w #2` — o byte alto de d0
- * (depois do +$7C) entra no deslocamento, como na ROM. */
+/* $8642 (and $863E with the `clr.b $14` before): positions animation d0 in the
+ * frame +$14. The frame index is `move.b $14,d0 / asl.w #2` — the high byte of d0
+ * (after +$7C) enters the shift, as in the ROM. */
 static void duel_anim_set(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
     ga_write16(m, a0 + 0x72, 0xFFFF);             /* $8642 */
@@ -234,8 +234,8 @@ static void duel_anim_reset(GaMachine *m, u32 a0, u16 d0) {
     duel_anim_set(m, a0, d0);
 }
 
-/* $B4EC: publica o quadro +$14 do script da tabela +$E [+$12 (+$7C)] sem
- * avançar ($B4CA): passou do fim -> volta a 0. */
+/* $B4EC: publishes frame +$14 of the +$E table script [+ $12 (+$7C)] without
+ * advancing ($B4CA): passed the end -> returns to 0. */
 static void duel_anim_publish(GaMachine *m, u32 a0) {
     u16 d0 = ga_read16(m, a0 + 0x12);             /* $B4EC */
     u32 a1;
@@ -260,9 +260,9 @@ static void duel_player_art(GaMachine *m, u32 a0, u8 d0) {
     ga_write16(m, a0 + 0x7C, 0x007C);             /* $8478 */
 }
 
-/* $84FA: altura do chão pela tabela da cena $FE2C ($8528): pares (limite,
- * valor); devolve o valor do 1º par com d0 < limite, senão o próprio d0.
- * d0 = X ($1C) - $80 (0 se der empréstimo) + $C210. */
+/* $84FA: floor height from scene table $FE2C ($8528): pairs (limit,
+ * value); returns the value of the 1st pair with d0 < limit, else d0 itself.
+ * d0 = X ($1C) - $80 (0 if borrowed) + $C210. */
 static u16 duel_ground_lookup(GaMachine *m, u32 a0) {
     u16 x = ga_read16(m, a0 + 0x1C);              /* $84FA */
     u16 d0 = (u16)(x < 0x80 ? 0 : x - 0x80);      /* $84FE subi / bcc / moveq #0 */
@@ -282,12 +282,12 @@ static u16 duel_ground_lookup(GaMachine *m, u32 a0) {
     }
 }
 
-/* $84A8: põe o objeto no chão. ATENÇÃO ao laço: o `moveq #0,d2` de $84BA
- * fica DENTRO dele (o `bra $84AC` volta antes do `add.w d2,d0`), então só a
- * 1ª passada soma o d2 do chamador; as seguintes somam 0. É isso que faz o
- * jogador do duelo (X = $70, Y = $140 da cena 8) parar em X = $60 depois de
- * UM recuo de $10. (O ga_stage_ground_snap de ga_stage.c soma d2 em todas as
- * passadas — ver o relatório.) */
+/* $84A8: places the object on the floor. ATTENTION to the loop: the `moveq #0,d2`
+ * of $84BA stays INSIDE it (the `bra $84AC` returns before the `add.w d2,d0`),
+ * so only the 1st pass sums the caller's d2; subsequent passes sum 0. This is what
+ * makes the duel player (X = $70, Y = $140 of scene 8) stop at X = $60 after
+ * ONE retreat of $10. (The ga_stage_ground_snap of ga_stage.c sums d2 in all
+ * passes — see the report.) */
 static void duel_ground_snap(GaMachine *m, u32 a0, u16 d0, u16 d2, u16 d3) {
     ga_write16(m, a0 + 0x1C, d0);                 /* $84A8 */
     for (;;) {                                    /* $84AC movem.l d3,-(a7) */
@@ -315,7 +315,7 @@ static void duel_ground_snap(GaMachine *m, u32 a0, u16 d0, u16 d2, u16 d3) {
     }
 }
 
-/* $85B4: animação 0 a partir do quadro 0 (+$16 = 1 e o passo do $85BE). */
+/* $85B4: animation 0 from frame 0 (+$16 = 1 and the step of $85BE). */
 static void duel_anim_start(GaMachine *m, u32 a0) {
     u16 d0 = 0;
     u32 a1;
@@ -336,9 +336,9 @@ static void duel_anim_start(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x0A, a1);                 /* $85F8 */
 }
 
-/* $12E0: cria os jogadores ativos ($C105 bit1 = P1 em $D000, bit4 = P2 em
- * $D080) no estado d1 e roda um quadro do motor ($B662). Cópia fiel do
- * ga_stage_spawn_players de ga_stage.c, mas com o $84A8 fiel (acima). */
+/* $12E0: creates active players ($C105 bit1 = P1 in $D000, bit4 = P2 in
+ * $D080) in state d1 and runs one frame of the engine ($B662). Faithful copy of
+ * ga_stage_spawn_players of ga_stage.c, but with the $84A8 faithful (above). */
 static void duel_spawn_players(GaMachine *m, u8 d1) {
     int p;
     for (p = 0; p < 2; p++) {
@@ -361,7 +361,7 @@ static void duel_spawn_players(GaMachine *m, u8 d1) {
     ga_stage_objects_run(m);                      /* $13A4 jmp $B662 */
 }
 
-/* $4B40: figura do jogador da apresentação (a2 = registro $FE7C/$FE8C). */
+/* $4B40: player figure of the presentation (a2 = register $FE7C/$FE8C). */
 static void duel_player_figure(GaMachine *m, u32 a0, u32 a2) {
     u8 ch = m->ram[(a2 + 7) & 0xFFFF];
     u16 d0;
@@ -383,16 +383,16 @@ static void duel_enemy_art(GaMachine *m, u32 a0, u16 d1) {
     ga_write32(m, a0 + 0x74, ga_read32(m, a3 + 10));  /* $50C4 */
 }
 
-/* $9954: endereço de VRAM d7 -> comando de escrita (A13-A0 | $4000, A15-A14). */
+/* $9954: VRAM address d7 -> write command (A13-A0 | $4000, A15-A14). */
 static u32 duel_vram_cmd(u16 d7) {
     u32 d6 = (u32)((d7 & 0xC000) >> 14);          /* $9954..$995A andi / rol.w #2 */
     u32 c = (u32)((d7 & 0x3FFF) | 0x4000);        /* $995C andi.l / $9962 bset #14 */
     return (c << 16) | d6;                        /* $9966 swap / $9968 or.w */
 }
 
-/* $4FC4: adversário da apresentação (1P) — roteiro $13888[$FE2B]: 2 bytes de
- * paleta ($1373E -> $2D90), pares (VRAM, arte Nemesis $13758) até 0 e as
- * figuras em $D100.. até a palavra 0. d0 chega com 0 (o $863E do $4B40). */
+/* $4FC4: opponent of the presentation (1P) — script $13888[$FE2B]: 2 bytes of
+ * palette ($1373E -> $2D90), pairs (VRAM, Nemesis art $13758) up to 0 and the
+ * figures in $D100.. up to the word 0. d0 arrives with 0 (the $863E of $4B40). */
 static void duel_enemy_preview(GaMachine *m) {
     u16 d0 = (u16)(m->ram[0xFE2B] << 2);          /* $4FC4/$4FC8 asl.w #2 */
     u32 a5 = ga_read32(m, 0x13888u + d0);         /* $4FCA/$4FD0 */
@@ -457,7 +457,7 @@ static void duel_enemy_preview(GaMachine *m) {
     }
 }
 
-/* $2BE6 com a fonte na ROM: d6+1 words por linha, d5+1 linhas. */
+/* $2BE6 with the font in ROM: d6+1 words per line, d5+1 lines. */
 static void duel_rom_rows(GaMachine *m, u32 d7, u32 src, int d6, int d5) {
     int r, c;
     for (r = 0; r <= d5; r++) {
@@ -471,13 +471,13 @@ static void duel_rom_rows(GaMachine *m, u32 d7, u32 src, int d6, int d5) {
     }
 }
 
-/* $1FF0: ícone 2x2 do personagem (tabela $1740E, índice +7 do registro). */
+/* $1FF0: 2x2 icon of the character (table $1740E, index +7 of the register). */
 static void duel_icon(GaMachine *m, u32 a0, u32 d7) {
     u32 a6 = 0x1740Eu + (u32)m->ram[(a0 + 7) & 0xFFFF] * 8u;   /* $1FF0..$1FFE */
     duel_rom_rows(m, d7, a6, 1, 1);               /* $2000..$2004 jmp $2BE6 */
 }
 
-/* $2068: d0 = nibble alto de +2 (+1 quando o nibble baixo é diferente de 0). */
+/* $2068: d0 = high nibble of +2 (+1 when the low nibble is not 0). */
 static u16 duel_life_index(GaMachine *m, u32 a0) {
     u16 d0 = m->ram[(a0 + 2) & 0xFFFF];           /* $2068..$206A */
     u16 d1 = (u16)(d0 & 0x0F);                    /* $206E/$2076 */
@@ -487,7 +487,7 @@ static u16 duel_life_index(GaMachine *m, u32 a0) {
     return d0;
 }
 
-/* $2096: d6+1 células de 3 words da tabela $20B6 (bytes em a6). */
+/* $2096: d6+1 cells of 3 words from table $20B6 (bytes in a6). */
 static void duel_bar_cells(GaMachine *m, u32 d7, u32 a6, int d6) {
     int i;
     ga_vdp_ctrl(m, (u16)(d7 >> 16));              /* $2096 */
@@ -500,10 +500,10 @@ static void duel_bar_cells(GaMachine *m, u32 d7, u32 a6, int d6) {
     }
 }
 
-/* $B5CE: emite as células do objeto (quadro em +$A) na sombra da SAT a
- * partir do cursor $C184; grava +$4/+$5 com os bytes do cabeçalho do quadro.
- * Cópia fiel do obj_emit_cells de ga_objects.c (inclusive o rastro
- * oam_slot_* do --dump-sprites). */
+/* $B5CE: emits the cells of the object (frame in +$A) in the shadow of the SAT a
+ * starting from cursor $C184; writes +$4/+$5 with the header bytes of the frame.
+ * Faithful copy of obj_emit_cells from ga_objects.c (including the trail
+ * oam_slot_* from --dump-sprites). */
 static void duel_emit_cells(GaMachine *m, u32 a0) {
     s16 d2 = (s16)ga_read16(m, a0 + 0x18);        /* $B5CE */
     s16 d3 = (s16)ga_read16(m, a0 + 0x1C);        /* $B5D2 */
@@ -556,9 +556,9 @@ static void duel_emit_cells(GaMachine *m, u32 a0) {
     }
 }
 
-/* $B506: lista de prioridade em $FF6000 (256 baldes de $20 bytes, byte 0 =
- * contagem) pelos objetos visíveis e emissão de trás para frente ($B5CE);
- * fecha com 2 longs zerados. Cópia fiel do obj_build_list de ga_objects.c. */
+/* $B506: priority list in $FF6000 (256 buckets of $20 bytes, byte 0 =
+ * count) for visible objects and back-to-front emission ($B5CE);
+ * closes with 2 zeroed longs. Faithful copy of obj_build_list from ga_objects.c. */
 static void duel_build_list(GaMachine *m) {
     u32 i;
     int pass;
@@ -610,13 +610,13 @@ static void duel_build_list(GaMachine *m) {
     }
 }
 
-/* $B638 nas telas do duelo: cursor $C184 = $CB00, o despacho por tipo de
- * cada um dos 64 objetos ($B73A -> tabela $B76C) e o $B506 (tail call pelo
- * `pea`). Os modos 13/15 só têm objetos de tipo $80 (o $2B1E limpa tudo e
- * o $4B40/$4FC4 só ligam o bit 7), e o tipo 0 da tabela é `bra $B70E` =
- * rts: a ROM NÃO anima nada aqui. O ga_objects_run de ga_objects.c anima
- * ($B456) os de tipo 0 com +$E != 0, o que diverge da ROM — por isso a
- * cópia; se aparecer um objeto de outro tipo, usa o despacho comum. */
+/* $B638 on duel screens: cursor $C184 = $CB00, dispatch by type of
+ * each of the 64 objects ($B73A -> table $B76C) and the $B506 (tail call by
+ * `pea`). Modes 13/15 only have objects of type $80 (the $2B1E clears everything and
+ * the $4B40/$4FC4 only turn on bit 7), and type 0 of the table is `bra $B70E` =
+ * rts: the ROM does not animate anything here. The ga_objects_run from ga_objects.c animates
+ * ($B456) the type 0 ones with +$E != 0, which diverges from the ROM — hence the
+ * copy; if another type of object appears, it uses the common dispatch. */
 static void duel_objects_run(GaMachine *m) {
     u32 i;
     for (i = 0; i < 64; i++) {
@@ -627,12 +627,12 @@ static void duel_objects_run(GaMachine *m) {
         }
     }
     ga_write16(m, 0xFFC184, 0xCB00);              /* $B642 */
-    /* $B648..$B65C: tipo 0 -> $B76C bra $B70E (rts) para todos */
+    /* $B648..$B65C: type 0 -> $B76C bra $B70E (rts) for all */
     duel_build_list(m);                           /* $B660 rts -> $B506 */
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 13 ($49B2): apresentação da luta                               */
+/* Mode 13 ($49B2): fight presentation                               */
 /* ------------------------------------------------------------------ */
 
 static void duel13_init(GaMachine *m) {
@@ -640,7 +640,7 @@ static void duel13_init(GaMachine *m) {
     ga_vdp_ctrl(m, 0xC060);                       /* $4A08: CRAM $60 */
     ga_vdp_ctrl(m, 0x0000);
     ga_vdp_data(m, 0x0000);                       /* $4A12 */
-    ga_vdp_ctrl(m, 0x8730);                       /* $4A1A: R7 = $30 (fundo) */
+    ga_vdp_ctrl(m, 0x8730);                       /* $4A1A: R7 = $30 (background) */
     duel_clear_screen(m);                         /* $4A22 bsr $4FA0 */
     ga_vdp_hscroll_full(m);                       /* $4A26 bsr $2CA2 */
     ga_write32(m, 0xFFC272, 0);                   /* $4A2A clr.l $C272 */
@@ -723,8 +723,8 @@ void ga_mode_13(GaMachine *m) {
 /* Modo 14 ($4B64): a luta                                             */
 /* ------------------------------------------------------------------ */
 
-/* $4BD0: relógio da luta. $FE70 != 0 força o redesenho; senão, se $FE72
- * (BCD) não acabou, a cada 60 quadros ($FE73 de $3B a 0) desconta 1. */
+/* $4BD0: fight clock. $FE70 != 0 forces redrawing; otherwise, if $FE72
+ * (BCD) has not finished, every 60 frames ($FE73 from $3B to 0) subtracts 1. */
 static void duel_clock(GaMachine *m) {
     u16 d0, d1;
     if (m->ram[0xC104] & 0x01)                    /* $4BD0 btst #0,$C104 / bne */
@@ -766,8 +766,8 @@ static int duel_pause_check(GaMachine *m) {
         hit = 1;
     if (hit) {
         m->ram[0xC175] = (u8)~m->ram[0xC175];     /* $26F8 not.b $C175 */
-        /* $26FC..$2704: d0 = 1 se pausou, $80 se saiu da pausa; $32FC grava
-         * d0 em $A01C0B com o barramento do Z80 pedido. */
+        /* $26FC..$2704: d0 = 1 if paused, $80 if exited pause; $32FC writes
+         * d0 in $A01C0B with the Z80 bus request. */
         ga_write16(m, 0xA11100, 0x0100);          /* $32FC */
         ga_write8(m, 0xA01C0B, m->ram[0xC175] ? 0x01 : 0x80);   /* $330E */
         ga_write16(m, 0xA11100, 0x0000);          /* $3314 */
@@ -886,9 +886,9 @@ void ga_mode_14(GaMachine *m) {
     ga_clear_c000(m);                             /* $4BCC bra $2DA6 (zera $C000, CRAM na hora) */
 }
 
-/* VBlank do modo 14 ($4E40 jmp $203A): barras de vida dos dois registros
- * ($FE7C -> VRAM $C092, $FE8C -> $C192), 8 células da tabela $173F6 menos o
- * índice de vida ($2068). */
+/* VBlank of mode 14 ($4E40 jmp $203A): life bars of both registers
+ * ($FE7C -> VRAM $C092, $FE8C -> $C192), 8 cells from table $173F6 minus the
+ * life index ($2068). */
 void ga_vblank_mode14(GaMachine *m) {
     u32 a6;
     a6 = 0x173F6u - duel_life_index(m, 0xFFFE7C); /* $203A..$2062 */
@@ -901,8 +901,8 @@ void ga_vblank_mode14(GaMachine *m) {
 /* Modo 15 ($4E46): resultado da luta                                  */
 /* ------------------------------------------------------------------ */
 
-/* $37C4: pontos da luta — $FE74 += $FE6C * 10 * ($FE2B + 1) (com tempo
- * restante; sem tempo, * 10) e zera $FE6C. */
+/* $37C4: fight points — $FE74 += $FE6C * 10 * ($FE2B + 1) (with remaining
+ * time; without time, * 10) and zeroes $FE6C. */
 static void duel_score(GaMachine *m) {
     u32 d7 = ga_read16(m, 0xFFFE6C);              /* $37C4 */
     u32 d4 = 0x0A;                                /* $37CA */
@@ -915,8 +915,8 @@ static void duel_score(GaMachine *m) {
     ga_write16(m, 0xFFFE6C, 0);                   /* $37E0 */
 }
 
-/* $4F64..$4F9A + $4FB8: fonte de volta na VRAM $0000, paleta $38492 no
- * staging da CRAM, cores $242 e o wipe de entrada. */
+/* $4F64..$4F9A + $4FB8: font back in VRAM $0000, palette $38492 in
+ * CRAM staging, colors $242 and the entry wipe. */
 static void duel15_finish(GaMachine *m) {
     u32 pos;
     ga_vdp_ctrl(m, 0x4000);                       /* $4F64: VRAM $0000 */
@@ -959,7 +959,7 @@ static void duel15_init(GaMachine *m) {
         m->ram[0xFE2A] = duel_abcd(m->ram[0xFE2A], 1);   /* $4F12..$4F1E abcd (X = 0) */
         m->ram[0xFE2B]++;                         /* $4F22 */
         if (m->ram[0xFE2B] != 0x0C) {             /* $4F26 cmpi.b #$C / beq $4F40 */
-            ga_write16(m, 0xFFC170, 0x0034);      /* $4F2E: modo 13 (próximo adversário) */
+            ga_write16(m, 0xFFC170, 0x0034);      /* $4F2E: mode 13 (next opponent) */
             ga_stage_sound_cmd(m, 0x89);          /* $4F34/$4F36 bsr $345E */
             /* $4F3A andi.w #$F8FF,sr */
             return;                               /* $4F3E rts */

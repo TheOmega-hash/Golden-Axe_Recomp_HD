@@ -1,18 +1,19 @@
-/* ga_smoke.c — partículas de poeira/neblina/magia (ver ga_smoke.h).
+/* ga_smoke.c — dust/fog/magic particles (see ga_smoke.h).
  *
- * Sem SDL e sem dependência do jogo: o único vínculo é o PNG do core
- * (src/core/png.c) para carregar a arte do usuário. Sem PNG do tipo, a arte
- * padrão é GERADA em memória — nada depende de arquivo que não exista.
+ * No SDL and no game dependency: the only link is the PNG from core
+ * (src/core/png.c) to load user art. Without a PNG of a given type, the
+ * default art is GENERATED in memory — nothing depends on a file that
+ * doesn't exist.
  *
- * As camadas são rasterizadas com alfa PRÉ-MULTIPLICADO (RGB já multiplicado
- * pelo alfa) para a composição no `vdp_render` ser uma soma barata. Cada
- * camada guarda um "dirty rect" do quadro anterior: só essa região é limpa no
- * começo do próximo quadro (não precisa zerar o buffer inteiro).
+ * Layers are rasterized with PRE-MULTIPLIED alpha (RGB already multiplied
+ * by alpha) so composition in `vdp_render` is a cheap sum. Each layer
+ * stores a "dirty rect" from the previous frame: only that region is cleared
+ * at the start of the next frame (no need to zero the entire buffer).
  *
- * As camadas ficam em resolução BASE (320x224; base_w x 224 no widescreen),
- * não na resolução de saída: o custo da neblina não cresce com a escala e o
- * `vdp_render` amplia a camada por pixel inteiro junto com o quadro (uma
- * amostra por pixel base, reusada no bloco `scale` x `scale`).
+ * Layers stay at BASE resolution (320x224; base_w x 224 in widescreen),
+ * not at output resolution: fog cost doesn't grow with scale and
+ * `vdp_render` upscales the layer by whole pixel along with the frame
+ * (one sample per base pixel, reused in the `scale` x `scale` block).
  */
 #include "ga_smoke.h"
 #include "png.h"
@@ -29,10 +30,10 @@ typedef struct SmokeTex {
 } SmokeTex;
 
 typedef struct SmokePart {
-    float x, y;          /* px de TELA (base); neblina: mundo da parallax    */
+    float x, y;          /* px of SCREEN (base); fog: parallax world    */
     float vx, vy;        /* px/s                                              */
     float age, life;     /* segundos                                          */
-    float size, grow;    /* diâmetro base (px) e crescimento por segundo      */
+    float size, grow;    /* base diameter (px) and growth per second      */
     float alpha;         /* 0..255 no pico                                    */
     int kind;            /* GA_SMOKE_KIND_*                                   */
 } SmokePart;
@@ -44,10 +45,10 @@ typedef struct Dirty {
 struct GaSmoke {
     int mode;            /* bits GA_SMOKE_*                                   */
     int intensity;       /* % (0..200)                                        */
-    int fog_layer;       /* 0 off, 1 atrás, 2 na frente                       */
+    int fog_layer;       /* 0 off, 1 behind, 2 in front                       */
     int fog_active;      /* 0 = neblina fora de cena (menus)                  */
     int additive;        /* 1 = mistura aditiva                               */
-    int scale;           /* escala da saída do último frame (1..6)            */
+    int scale;           /* scale of the last frame output (1..6)            */
 
     SmokeTex tex[3][8];
     int tex_n[3];
@@ -57,24 +58,24 @@ struct GaSmoke {
     int born;
     uint32_t rng;
 
-    /* jogador: detecção de transições (pulo/pouso/magia/corrida) */
+    /* player: detection of transitions (jump/land/magic/run) */
     int have_player;
     int prev_state, prev_air, prev_facing;
     float run_accum;
 
     int camx, camy;
 
-    /* Camadas no tamanho BASE (320x224, ou base_w x 224 no widescreen): a
-     * rasterização não cresce com a escala de saída — o render amplia por
-     * pixel inteiro, como o resto do quadro. `scale` só serve para mapear a
-     * amostra de saída de volta ao pixel base (ga_smoke_sample). */
+    /* Layers at BASE size (320x224, or base_w x 224 on widescreen): a
+     * rasterization does not grow with the output scale — the render scales up by
+     * whole pixel, like the rest of the frame. `scale` is only used to map the
+     * output sample back to the base pixel (ga_smoke_sample). */
     uint32_t *mid, *fog;
     int bw, bh;
     Dirty dmid, dfog;
     int active;
 };
 
-/* ---- ruído/pseudo-aleatório determinístico --------------------------------- */
+/* ---- noise/deterministic pseudo-random ------------------------------- */
 
 static uint32_t rnd_next(GaSmoke *s) {
     s->rng = s->rng * 1664525u + 1013904223u;
@@ -85,8 +86,8 @@ static float rnd_f(GaSmoke *s) {
     return (float)(rnd_next(s) >> 8) * (1.0f / 16777216.0f);
 }
 
-/* Valor no lattice com interpolação bilinear e repetição (o blob fica
- * "fofinho" sem depender de ruído externo). */
+/* Value in the lattice with bilinear interpolation and repetition (the blob becomes
+ * "cute" without depending on external noise). */
 static float lat_sample(const float *lat, int n, float u, float v) {
     float fx = u * (float)n - 0.5f, fy = v * (float)n - 0.5f;
     int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
@@ -102,7 +103,7 @@ static float lat_sample(const float *lat, int n, float u, float v) {
            (c * (1.0f - tx) + d * tx) * ty;
 }
 
-/* Gera um "puff" radial com ruído: alfa 0 fora do raio, cor constante. */
+/* Generates a radial "puff" with noise: alpha 0 outside the radius, constant color. */
 static void gen_blob(uint32_t *px, int w, int h, uint32_t seed,
                      int cr, int cg, int cb, int max_a,
                      float rx, float ry) {
@@ -156,7 +157,7 @@ static void tex_free_all(GaSmoke *s) {
     }
 }
 
-/* Arte padrão de UM tipo (4 quadros de poeira/magia, 3 de neblina). */
+/* Standard art for ONE type (4 dust/magic frames, 3 fog frames). */
 static void gen_kind_defaults(GaSmoke *s, int kind) {
     int i;
     if (s->tex_n[kind])
@@ -194,7 +195,7 @@ static void gen_kind_defaults(GaSmoke *s, int kind) {
     }
 }
 
-/* ---- carga da arte do usuário ---------------------------------------------- */
+/* ---- load user art ---------------------------------------------- */
 
 static int ci_char(char c) {
     if (c >= 'A' && c <= 'Z')
@@ -218,7 +219,7 @@ static int name_ends_png_ci(const char *n) {
            ci_char(n[len - 2]) == 'n' && ci_char(n[len - 1]) == 'g';
 }
 
-/* Tipo da textura pelo nome: poeira/dust, magia/magic, neblina/fog. */
+/* Texture type by name: dust, magic, fog. */
 static int kind_of_name(const char *n) {
     if (!name_ends_png_ci(n))
         return -1;
@@ -235,7 +236,7 @@ static int cmp_str(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-/* Carrega os PNG de `dir` (quadros em ordem alfabética). Devolve o total. */
+/* Loads the PNGs from `dir` (frames in alphabetical order). Returns the total. */
 static int load_dir(GaSmoke *s, const char *dir) {
     DIR *d;
     struct dirent *e;
@@ -279,14 +280,14 @@ static int load_dir(GaSmoke *s, const char *dir) {
     return total;
 }
 
-/* ---- partículas ------------------------------------------------------------ */
+/* ---- particles ------------------------------------------------------------ */
 
 static float clampf(float v, float a, float b) {
     return v < a ? a : (v > b ? b : v);
 }
 
-/* Cria uma partícula. Com o vetor cheio, recicla a de menor vida restante
- * (preservando a neblina, que é de vida longa). */
+/* Creates a particle. When the array is full, it recycles the one with the least remaining life
+ * (preserving the fog, which has a long life). */
 static void part_spawn(GaSmoke *s, int kind, float x, float y, float vx,
                        float vy, float life, float size, float grow,
                        float alpha) {
@@ -341,7 +342,7 @@ void ga_smoke_burst(GaSmoke *s, int kind, int x, int y, int vx, int vy) {
     }
 }
 
-/* Rajada de poeira no chão (pulo/aterrissagem). */
+/* Dust storm on the floor (jump/landing). */
 static void emit_dust_burst(GaSmoke *s, float x, float y, int n, int jump) {
     int i;
     for (i = 0; i < n; i++) {
@@ -355,8 +356,8 @@ static void emit_dust_burst(GaSmoke *s, float x, float y, int n, int jump) {
     }
 }
 
-/* Rajada da corrida/andar: pequena, atrás dos pés, na direção contrária.
- * `speed` = |vx| em px/quadro: mais rápido = nuvem um pouco maior. */
+/* Burst of run/walk: small, behind the feet, in the opposite direction.
+ * `speed` = |vx| in px/frame: faster = slightly larger cloud. */
 static void emit_run_puff(GaSmoke *s, float x, float y, int facing, float speed) {
     float dir = (float)facing;
     float k = speed / 4.0f;
@@ -401,9 +402,9 @@ void ga_smoke_player(GaSmoke *s, int x, int y, int vx, int vy,
             emit_dust_burst(s, (float)x, (float)y, 6, 1);       /* pulo */
         else if (!air && s->prev_air)
             emit_dust_burst(s, (float)x, (float)y, 8, 0);       /* pouso */
-        /* anda/corre no chão: a distância percorrida dispara as rajadas (a
-         * velocidade real vem do +$2C; o estado $08 é a corrida, mas o andar
-         * acelerado também levanta poeira) */
+        /* walks/runs on the ground: the distance traveled triggers bursts (the
+         * actual speed comes from +$2C; the $08 state is the run, but the
+         * accelerated walk also kicks up dust) */
         if (!air && abs(vx) > 0x10000) {
             float speed = (float)abs(vx) / 65536.0f;
             s->run_accum += speed;
@@ -492,8 +493,8 @@ static void dirty_clear_buf(uint32_t *buf, int bw, Dirty *d) {
     d->any = 0;
 }
 
-/* Compõe o pixel da partícula no buffer (source-over com alfa pré-multiplicado
- * ou soma aditiva). */
+/* Composes the particle pixel in the buffer (source-over with premultiplied alpha
+ * or additive blending). */
 static void layer_put(uint32_t *dst, int a, int r, int g, int b, int additive) {
     uint32_t d = *dst;
     int da = (int)((d >> 24) & 0xFF);
@@ -548,7 +549,7 @@ static void raster_particle(GaSmoke *s, const SmokePart *p) {
     size = p->size + p->grow * p->age;
     if (size < 1.0f)
         size = 1.0f;
-    /* tudo em px BASE: a saída amplia por pixel inteiro (o buffer é base) */
+    /* everything in px BASE: the output amplifies per whole pixel (the buffer is base) */
     ow = (int)(size + 0.5f);
     if (ow < 1)
         ow = 1;
@@ -614,7 +615,7 @@ static int count_fog(const GaSmoke *s) {
     return n;
 }
 
-/* Mantém a neblina ambiente: poucos blobs grandes, vida longa e deriva lenta. */
+/* Maintains ambient fog: few large blobs, long life, and slow drift. */
 static void fog_maintain(GaSmoke *s) {
     int target = 4 + s->intensity / 12;
     int cur = count_fog(s);
@@ -642,8 +643,7 @@ void ga_smoke_frame(GaSmoke *s, int w, int h, int scale) {
     if (scale < 1)
         scale = 1;
     s->scale = scale;
-    /* w/h são a SAÍDA; as camadas são rasterizadas no tamanho BASE (a
-     * divisão é para cima, como o vdp_render faz para o quadro do console) */
+    /* w/h are the OUTPUT; layers are rasterized at BASE size (the division rounds up, as vdp_render does for the console frame) */
     bw = (w + scale - 1) / scale;
     bh = (h + scale - 1) / scale;
     if (!ensure_bufs(s, bw, bh))
@@ -671,7 +671,7 @@ void ga_smoke_frame(GaSmoke *s, int w, int h, int scale) {
         p->x += p->vx * dt;
         p->y += p->vy * dt;
         if (p->kind == GA_SMOKE_KIND_FOG) {
-            /* parallax: mantém a posição relativa à câmera dentro da faixa */
+            /* parallax: maintains the relative position to the camera within the range */
             float period = (float)(s->bw +
                            (s->tex_n[GA_SMOKE_KIND_FOG] > 0
                                 ? s->tex[GA_SMOKE_KIND_FOG][0].w : 128));
@@ -689,8 +689,8 @@ void ga_smoke_frame(GaSmoke *s, int w, int h, int scale) {
         raster_particle(s, &s->p[i]);
 }
 
-/* Amostra em coordenada BASE (o vdp_render chama uma vez por pixel base e
- * reusa o valor nos `scale` x `scale` pixels de saída do bloco). */
+/* Sample in BASE coordinates (vdp_render calls once per base pixel and
+ * reuses the value for the `scale` x `scale` output pixels of the block). */
 int ga_smoke_sample_base(const GaSmoke *s, int layer, int x, int y,
                          uint32_t *out) {
     uint32_t c;
@@ -715,9 +715,9 @@ int ga_smoke_sample_base(const GaSmoke *s, int layer, int x, int y,
     return (c >> 24) != 0;
 }
 
-/* Amostra em coordenada de SAÍDA: mapeia para o pixel base (nearest) e
- * devolve o mesmo valor para todo o bloco `scale` x `scale` (é assim que o
- * render amplia as camadas junto com o quadro). */
+/* Sample at OUTPUT coordinate: maps to the base pixel (nearest) and
+ * returns the same value for the entire `scale` x `scale` block (this is how
+ * the renderer scales layers along with the frame). */
 int ga_smoke_sample(const GaSmoke *s, int layer, int x, int y, uint32_t *out) {
     int S;
     if (!s || x < 0 || y < 0)
@@ -740,7 +740,7 @@ const uint32_t *ga_smoke_layer(const GaSmoke *s, int layer, int *w, int *h) {
     return NULL;
 }
 
-/* ---- configuração/arte padrão ---------------------------------------------- */
+/* ---- standard configuration/art ---------------------------------------------- */
 
 int ga_smoke_write_defaults(const char *dir) {
     GaSmoke *s;
@@ -753,7 +753,7 @@ int ga_smoke_write_defaults(const char *dir) {
     {
         char cmd[1200];
         snprintf(cmd, sizeof cmd, "if not exist \"%s\" mkdir \"%s\"", dir, dir);
-        if (system(cmd) != 0) { /* o fopen abaixo falha se não der */ }
+        if (system(cmd) != 0) { /* the fopen below fails if it does not succeed */ }
     }
 #endif
     s = ga_smoke_create();

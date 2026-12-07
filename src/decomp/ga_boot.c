@@ -1,43 +1,43 @@
-/* ga_boot.c — transliteração 68000→C do boot do Golden Axe (Fase 3).
+/* ga_boot.c — C transliteration of the Golden Axe boot (Phase 3).
  *
- * Endereços da ROM (`rom/Golden_Axe.bin`, CRC32 E8182B90 — o original):
+ * ROM addresses (`rom/Golden_Axe.bin`, CRC32 E8182B90 — original):
  *
- *   $0004  vetor RESET -> $ABE
- *   $0078  vetor VBlank -> $C0C   ($0070 HBlank -> $BFC)
- *   $ABE   reset: TMSS, checksum, limpeza da RAM, semente em $FFFE38
- *   $B08   tela vermelha de erro de checksum
- *   $B2C   limpa $FF0000..$FFFFFB (0x3FFF longs)
- *   $B44   init do sistema: HBlank, RAM, versão, $2A98, $3332, $D0C, $326C
- *   $B7E   32 bytes de fill na VRAM $0000 (bsr $2B64)
- *   $B8C   laço principal: tranca $C170 -> $C172 e despacha o modo
- *   $BB8   16 desvios `bra.w` (tabela de modos)
- *   $CBC   espera VBlank (pede em $C183 e gira até o ISR limpar)
- *   $CCE   modo 0: letreiro SEGA; ao fim pede o modo 4
+ *   $0004  RESET vector -> $ABE
+ *   $0078  VBlank vector -> $C0C   ($0070 HBlank -> $BFC)
+ *   $ABE   reset: TMSS, checksum, RAM cleanup, seed at $FFFE38
+ *   $B08   red error screen for checksum failure
+ *   $B2C   clears $FF0000..$FFFFFB (0x3FFF longs)
+ *   $B44   system init: HBlank, RAM, version, $2A98, $3332, $D0C, $326C
+ *   $B7E   32 bytes fill in VRAM $0000 (bsr $2B64)
+ *   $B8C   main loop: locks $C170 -> $C172 and dispatches the mode
+ *   $BB8   16 `bra.w` jumps (mode table)
+ *   $CBC   waits for VBlank (requests at $C183 and spins until ISR clears)
+ *   $CCE   mode 0: SEGA banner; at end requests mode 4
  *
- * ROM de referência: cartucho original, CRC32 E8182B90 (checksum $ED02 bate).
- * O teste do TMSS ($AC6) pula a limpeza da RAM quando o bit 6 de $A1000D está
- * ligado (reset quente).
+ * Reference ROM: original cartridge, CRC32 E8182B90 (checksum $ED02 matches).
+ * The TMSS test ($AC6) skips RAM cleanup when bit 6 of $A1000D is
+ * set (warm reset).
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
-/* Tabela de modos ($BB8): `jsr $BB8(pc, d0.w)` com d0 = modo*4 (& $7C). */
+/* Mode table ($BB8): `jsr $BB8(pc, d0.w)` with d0 = mode*4 (& $7C). */
 const u32 ga_mode_addrs[17] = {
     0x000CCE, 0x003824, 0x004016, 0x001116, 0x001808, 0x005276, 0x0055DE,
     0x002712, 0x005A94, 0x004528, 0x00462C, 0x0046C2, 0x0063EC, 0x0049B2,
     0x004B64, 0x004E46,
-    0x0051C6,   /* $BF8: a 17ª entrada (modo $40, GAME OVER, pedido em $219A) */
+    0x0051C6,   /* $BF8: the 17th entry (mode $40, GAME OVER, requested at $219A) */
 };
 
 /* ------------------------------------------------------------------ */
-/* Stubs dos subsistemas ainda não transliterados                      */
+/* Stubs for subsystems not yet transliterated                      */
 /* ------------------------------------------------------------------ */
 
-/* $2A98: copia 108 longs de $2AAA para a RAM $F400. A rotina copiada é um
- * emissor de comandos de VDP (chamado pelo VBlank via `jsr $F400.w`). O port
- * executa o efeito dele em C (`ga_vdp_dma_burst`), mas a cópia é feita do
- * mesmo jeito: a RAM fica idêntica à do console (o oráculo de tela compara a
- * RAM inteira e executa o `jsr $F400` original). */
+/* $2A98: copies 108 longs from $2AAA to RAM $F400. The copied routine is a
+ * VDP command emitter (called via VBlank using `jsr $F400.w`). The port
+ * executes its effect in C (`ga_vdp_dma_burst`), but the copy is done the
+ * same way: RAM remains identical to the console (the screen oracle compares
+ * the entire RAM and executes the original `jsr $F400`). */
 static void ga_install_ram_vdp_routine(GaMachine *m) {
     u32 i;
     for (i = 0; i < 0x6C * 4; i++)                 /* $2AA0 moveq #$6B / dbra */
@@ -45,20 +45,20 @@ static void ga_install_ram_vdp_routine(GaMachine *m) {
     m->ram_vdp_routine_installed = 1;
 }
 
-/* $331E: limpa os 8 KiB do espaço do Z80 (d0 = $1FFF -> 0x2000 bytes). */
+/* $331E: clears the 8 KiB of Z80 space (d0 = $1FFF -> 0x2000 bytes). */
 static void ga_z80_clear(GaMachine *m) {
     u32 i;
     for (i = 0; i < 0x2000; i++)
         m->z80_space[i] = 0;
 }
 
-/* $3332: reseta o barramento Z80, sobe o driver de som (0xDF8 bytes de
- * $1D2F0 para $A00000), zera $C120/$C126/$C128 e configura as portas
- * $A01C00..$A01C07 (inclui o código de região lido de $FE00).
+/* $3332: resets the Z80 bus, raises the sound driver (0xDF8 bytes of
+ * $1D2F0 to $A00000), zeroes $C120/$C126/$C128 and configures ports
+ * $A01C00..$A01C07 (includes the region code read from $FE00).
  *
- * O port modela $A00000-$A01FFF como um espaço plano de 8 KiB (`z80_space`):
- * a cópia do driver é real e os comandos de som chegam aos endereços que o
- * driver lê. O que falta para o som sair é executar o Z80 (ver docs). */
+ * The port models $A00000-$A01FFF as an 8 KiB flat space (`z80_space`):
+ * the driver copy is real and sound commands reach the addresses the
+ * driver reads. What's missing for sound to play is to execute the Z80 (see docs). */
 static void ga_sound_io_init(GaMachine *m) {
     u32 i;
     u8 region;
@@ -96,8 +96,8 @@ static void ga_sound_io_init(GaMachine *m) {
     m->z80_driver_loads++;
 }
 
-/* $3402/$340A: recarrega um banco do driver (sound test): $1EAB8 ou $1E0E8
- * para $A00F00 (0x9D0 bytes) e dispara o comando $E3. */
+/* $3402/$340A: reloads a sound driver bank (sound test): $1EAB8 or $1E0E8
+ * to $A00F00 (0x9D0 bytes) and triggers command $E3. */
 void ga_sound_load_driver(GaMachine *m, u32 src, u8 d7) {
     if (ga_read8(m, 0xA01C04) == 0xE3)
         return;                                   /* $341A/$3424: driver ocupado */
@@ -111,8 +111,8 @@ void ga_sound_load_driver(GaMachine *m, u32 src, u8 d7) {
     ga_write8(m, 0xA01C06, 0xE3);                 /* $3448 moveq #$E3,d7 + $34C8 */
 }
 
-/* Sound test ($3CAC/$3CB4): opção $0F -> $340A (banco $1E0E8, d7 = $1F);
- * opção $10 -> $3402 (banco $1EAB8, d7 = $20). */
+/* Sound test ($3CAC/$3CB4): option $0F -> $340A (bank $1E0E8, d7 = $1F);
+ * option $10 -> $3402 (bank $1EAB8, d7 = $20). */
 void ga_sound_bank(GaMachine *m, u8 sel) {
     if (sel == 0x0F)
         ga_sound_load_driver(m, 0x1E0E8u, 0x1F);   /* $3CAC/$3CAE */
@@ -120,12 +120,12 @@ void ga_sound_bank(GaMachine *m, u8 sel) {
         ga_sound_load_driver(m, 0x1EAB8u, 0x20);   /* $3CB4/$3CB6 */
 }
 
-/* $3332 exposto para quem chama a rotina de novo (modo 0 e sound test). */
+/* $3332 exposed for whoever calls the routine again (mode 0 and sound test). */
 void ga_sound_reset(GaMachine *m) {
     ga_sound_io_init(m);
 }
 
-/* $3492: efeito sonoro (porta $A01C07) com o barramento pedido. */
+/* $3492: sound effect (port $A01C07) with the requested bus. */
 void ga_sound_sfx(GaMachine *m, u8 d7) {
     ga_write16(m, 0xA11100, 0x0100);
     m->z80_bus_requests++;
@@ -134,7 +134,7 @@ void ga_sound_sfx(GaMachine *m, u8 d7) {
     ga_write8(m, 0xA11100, 0x00);
 }
 
-/* $34C8: comando pela porta $A01C06 (o "outro" canal de música/efeito). */
+/* $34C8: command via port $A01C06 (the "other" music/sound channel). */
 void ga_sound_cmd6(GaMachine *m, u8 d7) {
     ga_write16(m, 0xA11100, 0x0100);
     m->z80_bus_requests++;
@@ -143,7 +143,7 @@ void ga_sound_cmd6(GaMachine *m, u8 d7) {
     ga_write8(m, 0xA11100, 0x00);
 }
 
-/* $326C: `move.b #$40` em $A10009/$A1000B/$A1000D (direção das portas). */
+/* $326C: `move.b #$40` at $A10009/$A1000B/$A1000D (port directions). */
 static void ga_io_ports_init(GaMachine *m) {
     ga_write8(m, 0xA10009, 0x40);
     ga_write8(m, 0xA1000B, 0x40);
@@ -155,10 +155,10 @@ static void ga_io_ports_init(GaMachine *m) {
 /* Letreiro SEGA ($234) e o pintor de linhas ($4B2/$588)               */
 /* ------------------------------------------------------------------ */
 
-/* $588: lê o cursor (x, y, base) da entrada e avança um pixel na direção.
- * A tabela de desvios de $598 cobre as 8 direções (d5 = dir, passo dir/2):
- * 0=L 1=SE 2=S 3=SO 4=O 5=NO 6=N 7=NE. Os wraps da 8x8 ajustam a base:
- * x +/- $20 (próxima linha da célula) e y +/- $180 (próxima célula). */
+/* $588: reads the cursor (x, y, base) from input and advances one pixel in the direction.
+ * The jump table at $598 covers the 8 directions (d5 = dir, step dir/2):
+ * 0=L 1=SE 2=S 3=SO 4=O 5=NO 6=N 7=NE. The 8x8 wraps adjust the base:
+ * x +/- $20 (next line of the cell) and y +/- $180 (next cell). */
 static void logo_dir_step(u16 dir, u16 *x, u16 *y, u16 *base) {
     static const s8 dx[8] = {  1,  1,  0, -1, -1, -1,  0,  1 };
     static const s8 dy[8] = {  0,  1,  1,  1,  0, -1, -1, -1 };
@@ -180,10 +180,10 @@ static void logo_dir_step(u16 dir, u16 *x, u16 *y, u16 *base) {
     }
 }
 
-/* $4B2: pinta até 5 pixels em estrela a partir do cursor da entrada `e`.
- * Copia os pixels de valor 1 da arte em $FF1000 para o staging em $FF2000 e,
- * conforme o resultado, devolve a entrada à fila ($FF3100 -> entrada) ou
- * acrescenta uma nova entrada e conta em $FF3108. */
+/* $4B2: paints up to 5 pixels in a star shape from the input cursor `e`.
+ * Copies pixels with value 1 from the art at $FF1000 to staging at $FF2000 and,
+ * depending on the result, returns the input to the queue ($FF3100 -> input) or
+ * adds a new entry and counts at $FF3108. */
 static void logo_paint(GaMachine *m, u32 e) {
     u16 dir = (u16)((ga_read16(m, e + 6) + 4) & 0x0E);
     int pass;
@@ -200,7 +200,7 @@ static void logo_paint(GaMachine *m, u32 e) {
 
         logo_dir_step(dir, &x, &y, &base);
 
-        /* $512-$518: d6 = x/2 + y*4 + base (16 bits, com sinal no endereco) */
+        /* $512-$518: d6 = x/2 + y*4 + base (16 bits, with sign in the address) */
         araw = (u32)(s32)(s16)((x >> 1) + y * 4 + base);
         mask = (x & 1) ? 0x0001 : 0x0010;
         imask = (x & 1) ? 0x000F : 0x00F0;
@@ -241,7 +241,7 @@ static void logo_paint(GaMachine *m, u32 e) {
         m->ram[0x3112] &= (u8)~0x80;
         for (i = 0; i < 6; i++)                /* $4D4: $FF3100 -> entrada */
             m->ram[(e + i) & 0xFFFF] = m->ram[0x3100 + i];
-    } else {                                   /* $4E2: entrada concluída */
+    } else {                                   /* $4E2: input completed */
         ga_write16(m, 0xFF3108, (u16)(ga_read16(m, 0xFF3108) - 1));
         ga_write16(m, e, 0xFFFF);
     }
@@ -258,7 +258,7 @@ void ga_sega_logo(GaMachine *m) {
 
     m->sega_logo_called = 1;
 
-    (void)ga_read16(m, 0xC00004);              /* $242: status (sem efeito) */
+    (void)ga_read16(m, 0xC00004);              /* $242: status (no effect) */
 
     /* $244-$250: limpa $FF0000..$FF3FFC (0x1000 longs) */
     for (i = 0; i < 0x1000; i++)
@@ -290,7 +290,7 @@ void ga_sega_logo(GaMachine *m) {
     ga_vdp_data(m, 0x0000);
     ga_vdp_ctrl(m, 0x8F02);
 
-    /* $2A2-$2AC: Nemesis de $650 (49 células = 1568 B) -> $FF1000 */
+    /* $2A2-$2AC: Nemesis of $650 (49 cells = 1568 B) -> $FF1000 */
     ga_nemesis_ram_table(m, 0x650);   /* $2F1C: tabela em $C900 */
     m->nemesis_error = ga_nemesis_decode(m->rom + 0x650, m->rom_size - 0x650,
                                          &m->ram[0x1000], 0x1000,
@@ -300,8 +300,8 @@ void ga_sega_logo(GaMachine *m) {
     for (i = 0; i < 0x188; i++)
         ga_write32(m, 0xFF2000 + i * 4, 0);
 
-    /* $2CA-$2F2: nome do letreiro no plano A (4 linhas de 12 células em
-     * VRAM $C61C/$C69C/$C71C/$C79C, tiles 1..24 e $2000|$0D..$30) */
+    /* $2CA-$2F2: name of the marquee on plane A (4 lines of 12 cells in
+     * VRAM $C61C/$C69C/$C71C/$C79C, tiles 1..24 and $2000|$0D..$30) */
     {
         u16 d4 = 1;
         u32 d1 = 0x461C0003;
@@ -348,7 +348,7 @@ void ga_sega_logo(GaMachine *m) {
     ga_write32(m, 0xFFC176, 0);
     ga_vdp_ctrl(m, 0x8174);
 
-    /* $340-$390: drena a fila, um VBlank por passada */
+    /* $340-$390: drains the queue, one VBlank per pass */
     for (;;) {
         for (i = 0; i < 32; i++) {
             u32 e = 0xFF3000 + i * 8;
@@ -373,7 +373,7 @@ void ga_sega_logo(GaMachine *m) {
             break;
     }
 
-    /* $392: arte do letreiro ($FF1000) para a VRAM 0 */
+    /* $392: marquee art ($FF1000) for VRAM 0 */
     ga_vdp_load_words(m, 0x40000000, m->ram + 0x1000, 0x310);
 
     /* $39C-$3D0: duas cores da paleta em $111..$EEE, 14 passadas */
@@ -396,7 +396,7 @@ void ga_sega_logo(GaMachine *m) {
         }
     }
 
-    /* $3D4-$3E2: contadores da animação */
+    /* $3D4-$3E2: animation counters */
     ga_write16(m, 0xFF310E, 0x0007);
     ga_write16(m, 0xFF3110, 0x000A);
 
@@ -451,7 +451,7 @@ void ga_sega_logo(GaMachine *m) {
         }
     }
 
-    /* $476-$492: ~1 s de exibição (60 VBlanks) */
+    /* $476-$492: ~1 s display (60 VBlanks) */
     {
         int d7;
         for (d7 = 0x3B; d7 >= 0; d7--) {
@@ -471,13 +471,13 @@ void ga_sega_logo(GaMachine *m) {
 void ga_boot_red_screen(GaMachine *m);           /* $B08 (abaixo) */
 
 void ga_boot_reset(GaMachine *m) {
-    /* $ABE: btst.b #$6,$A1000D — TMSS já satisfeito? então salta para $B44 */
+    /* $ABE: btst.b #$6,$A1000D — TMSS already satisfied? then jump to $B44 */
     if (!(ga_read8(m, 0xA1000D) & 0x40)) {
-        /* $ACA: versão de hardware; nibble baixo != 0 -> escreve "SEGA" */
+        /* $ACA: hardware version; low nibble != 0 -> write "SEGA" */
         if (ga_read8(m, 0xA10001) & 0x0F)
             ga_write32(m, 0xA14000, 0x53454741);   /* 'SEGA' */
 
-        /* $AE0-$B02: soma das palavras de $200 até ($1A4)+1 */
+        /* $AE0-$B02: sum of words from $200 to ($1A4)+1 */
         {
             u32 end = ga_read32(m, 0x1A4) + 1;
             u32 a, sum = 0;
@@ -486,9 +486,9 @@ void ga_boot_reset(GaMachine *m) {
             m->checksum_calc = (u16)sum;
             m->checksum_stored = ga_read16(m, 0x18E);
             m->checksum_ok = (m->checksum_calc == m->checksum_stored);
-            /* $B06 `beq.b $B2C`: checksum errado -> tela vermelha ($B08) e o
-             * console fica parado no `bra.b $B2A`. (O dump antigo do projeto,
-             * um trainer, trocava o `beq` por `bra` para rodar alterado.) */
+            /* $B06 `beq.b $B2C`: wrong checksum -> red screen ($B08) and the
+             * console stays stuck at `bra.b $B2A`. (The old project dump,
+             * a trainer, swapped the `beq` for `bra` to run modified.) */
             if (!m->checksum_ok) {
                 ga_boot_red_screen(m);
                 m->boot_halted = 1;
@@ -507,8 +507,8 @@ void ga_boot_reset(GaMachine *m) {
     }
 }
 
-/* $B08: tela vermelha de erro de checksum: $D0C, CRAM inteira com $000E e
- * o spin em $B2A (m->boot_halted). */
+/* $B08: red error checksum screen: $D0C, entire CRAM with $000E and
+ * the spin at $B2A (m->boot_halted). */
 void ga_boot_red_screen(GaMachine *m) {
     int i;
     ga_vdp_system_init(m);
@@ -516,7 +516,7 @@ void ga_boot_red_screen(GaMachine *m) {
     ga_vdp_ctrl(m, 0x0000);
     for (i = 0; i < 64; i++)
         ga_vdp_data(m, 0x000E);
-    /* no hardware, segue para o spin em $B2A */
+    /* on hardware, proceed to the spin at $B2A */
 }
 
 void ga_boot_init(GaMachine *m) {
@@ -543,9 +543,9 @@ void ga_boot_init(GaMachine *m) {
 }
 
 void ga_wait_vblank(GaMachine *m) {
-    /* $CBC: moveq #3,d0 / move.b d0,$C183 / habilita IRQs / gira até zerar.
-     * Aqui o ISR roda na hora e o host (se houver gancho) apresenta um quadro.
-     * $C183 bit0 = DMA da sombra de sprites, bit1 = VBlank do modo ($C78). */
+    /* $CBC: moveq #3,d0 / move.b d0,$C183 / enable IRQs / spin until zero.
+     * Here the ISR runs immediately and the host (if there is a hook) presents a frame.
+     * $C183 bit0 = sprite shadow DMA, bit1 = VBlank mode ($C78). */
     m->ram[0xC183] = 3;
     m->vblank_flag = 3;
     ga_vblank_isr(m);
@@ -554,8 +554,8 @@ void ga_wait_vblank(GaMachine *m) {
 }
 
 void ga_wait_vblank_n(GaMachine *m, u8 d0) {
-    /* $CBE: o mesmo laço do $CBC com o pedido vindo de d0 (o wipe de tela
-     * cheia $3506 pede 1: só a DMA da sombra de sprites). */
+    /* $CBE: the same loop as $CBC with the request coming from d0 (the full screen
+     * wipe $3506 requests 1: only sprite shadow DMA). */
     m->ram[0xC183] = d0;
     m->vblank_flag = d0;
     ga_vblank_isr(m);
@@ -563,12 +563,12 @@ void ga_wait_vblank_n(GaMachine *m, u8 d0) {
         m->vblank_hook(m, m->vblank_user);
 }
 
-/* $3282: leitura dos controles (padrão de 3 botões) chamada pelo ISR ($C24).
- * Preenche $C176/$C177 (P1) e $C178/$C179 (P2): o byte de botões e o de bordas
- * (pressionados neste VBlank). Layout do byte (ativo ALTO após o NOT):
+/* $3282: read controls (3-button default) called by ISR ($C24).
+ * Fills $C176/$C177 (P1) and $C178/$C179 (P2): the button byte and the edge
+ * byte (pressed in this VBlank). Button byte layout (active HIGH after NOT):
  * bit0 up, bit1 down, bit2 left, bit3 right, bit4 B, bit5 C, bit6 A, bit7 Start.
- * A/C/B passam pela tabela de remapeamento apontada por $FE38 (o menu de
- * opções troca o ponteiro: $17194 + 3 * configuração). */
+ * A/C/B pass through the remapping table pointed to by $FE38 (the options menu
+ * swaps the pointer: $17194 + 3 * configuration). */
 void ga_joypad_read(GaMachine *m) {
     u32 a0 = 0xFFC176;
 
@@ -614,7 +614,7 @@ static void ga_mode_00_sega(GaMachine *m) {
     u32 i;
 
     m->mode_entry = 0x000CCE;
-    /* m->mode_calls é contado pelo despachante em ga_main_step ($B8C). */
+    /* m->mode_calls is counted by the dispatcher in ga_main_step ($B8C). */
 
     ga_sound_io_init(m);             /* $CD2 jsr $3332(pc) */
     ga_sega_logo(m);                 /* $CD4 jsr $234(pc)  */
@@ -633,10 +633,10 @@ static void ga_mode_00_sega(GaMachine *m) {
 
     m->ram[0xC17C] |= 0x01;          /* $D04 bset #0,$C17C */
     ga_wait_vblank(m);               /* $D0A bsr $CBC */
-    /* O `bsr $CBC` volta em $D0C e o código CAI no init do VDP do sistema
-     * ($D0C: os 17 registradores de $D64 de novo — inclusive R5 = $54, que o
-     * letreiro tinha trocado por $50 —, sombra, CRAM[$40] e o fill de 16
-     * palavras em $0000 via $D60 -> $2BC0). */
+    /* The `bsr $CBC` returns at $D0C and the code FALLS into the system VDP init
+     * ($D0C: the 17 registers of $D64 again — including R5 = $54, which the
+     * marquee had swapped for $50 —, shadow, CRAM[$40] and the fill of 16
+     * words at $0000 via $D60 -> $2BC0). */
     ga_vdp_system_init(m);
     ga_vdp_ctrl(m, 0x4000);
     ga_vdp_ctrl(m, 0x0000);
@@ -652,7 +652,7 @@ void ga_main_step(GaMachine *m) {
         return;
     }
 
-    /* $B8C: andi.w #$F8FF,sr — habilita IRQs (sem ISR pendente no port) */
+    /* $B8C: andi.w #$F8FF,sr — enable IRQs (no pending ISR on the port) */
     d0 = ga_read16(m, 0xFFC170);               /* $B90 */
     if (d0 != 0xFFFF) {                      /* $B98/$B9C */
         ga_write16(m, 0xFFC170, 0xFFFF);       /* $B9E */
@@ -665,15 +665,15 @@ void ga_main_step(GaMachine *m) {
     m->mode_calls++;
     switch (mode >> 2) {
     case 0: ga_mode_00_sega(m);   break;                /* $CCE  : letreiro SEGA  */
-    case 1: ga_mode_title(m);     break;                /* $3824 : título         */
-    case 2: ga_mode_select(m);    break;                /* $4016 : seleção        */
+    case 1: ga_mode_title(m);     break;                /* $3824 : title         */
+    case 2: ga_mode_select(m);    break;                /* $4016 : selection        */
     case 3: ga_mode_stage(m);     break;                /* $1116 : stage          */
     case 4: ga_mode_demo(m);      break;                /* $1808 : demo/atrativo  */
     case 6: ga_mode_map(m);       break;                /* $55DE : mapa           */
     case 7: ga_mode_clear(m);     break;                /* $2712 : STAGE CLEAR    */
-    case 5: ga_mode_attract_interlude(m); break;        /* $5276 : interlúdio     */
+    case 5: ga_mode_attract_interlude(m); break;        /* $5276 : interlude        */
     case 8: ga_mode_score(m);     break;                /* $5A94 : placar         */
-    case 9: ga_mode_09(m);        break;                /* $4528 : fim de jogo    */
+    case 9: ga_mode_09(m);        break;                /* $4528 : game over        */
     case 10: ga_mode_10(m);       break;                /* $462C                  */
     case 11: ga_mode_11(m);       break;                /* $46C2                  */
     case 12: ga_mode_12(m);       break;                /* $63EC                  */
@@ -682,9 +682,9 @@ void ga_main_step(GaMachine *m) {
     case 15: ga_mode_15(m);       break;                /* $4E46 : THE DUEL       */
     case 16: ga_mode_game_over(m); break;               /* $51C6 : GAME OVER      */
     default:
-        /* Entrada da tabela pedida pelo próprio código do jogo e ainda sem
-         * transliteração. Registrar aqui é o que permite medir o que falta:
-         * a suíte exige mode_unhandled == 0 no fim do cenário coberto. */
+        /* Table entry requested by the game code itself and still without
+         * transliteration. Registering here is what allows measuring what's missing:
+         * the suite requires mode_unhandled == 0 at the end of the covered scenario. */
         m->mode_unhandled |= 1u << (mode >> 2);
         break;
     }

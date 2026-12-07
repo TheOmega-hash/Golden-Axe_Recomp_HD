@@ -1,17 +1,17 @@
-/* ga_aspect.h — presets de aspecto do menu de vídeo (F1) e do --wide.
+/* ga_aspect.h — video menu (F1) and --wide aspect presets.
  *
- * A altura do quadro é a do console (224 px); a largura vem do aspecto:
+ * The frame height is the console height (224 px); the width comes from the aspect:
  *
- *   4:3   -> 320 px (o quadro NATIVO do VDP; o console é 320x224 e o port
- *            mantém esse miolo pixel a pixel)
- *   16:9  -> 224*16/9  = 398,2 -> 400 (arredondado para múltiplo de 8)
- *   16:10 -> 224*16/10 = 358,4 -> 360 (arredondado para múltiplo de 8)
+ *   4:3   -> 320 px (the VDP NATIVE frame; the console is 320x224 and the port
+ *            maintains this pixel-perfect core)
+ *   16:9  -> 224*16/9  = 398.2 -> 400 (rounded to a multiple of 8)
+ *   16:10 -> 224*16/10 = 358.4 -> 360 (rounded to a multiple of 8)
  *
- * A largura extra (`wide_extra = largura - 320`) é sempre par, então o quadro
- * do console fica centrado (`xoff = extra/2`) e o miolo de 320 px continua
- * idêntico ao modo normal (prova no decomp_test [18]/[23] e no jogo).
- * O `--wide` numérico (320..512) continua aceito por compatibilidade, assim
- * como o rótulo "N:M" (ex.: `--wide 16:9`).
+ * The extra width (`wide_extra = width - 320`) is always even, so the console frame
+ * stays centered (`xoff = extra/2`) and the 320 px core remains identical to normal mode
+ * (see decomp_test [18]/[23] and the game).
+ * The numeric `--wide` (320..512) is still accepted for compatibility, as well as
+ * the "N:M" label (e.g., `--wide 16:9`).
  */
 #ifndef GA_ASPECT_H
 #define GA_ASPECT_H
@@ -38,7 +38,7 @@ static inline int ga_aspect_wide(int i)
     return ga_aspects[i].width - 320;
 }
 
-/* Largura de um aspecto "N:M" (múltiplo de 8, mínimo 320); -1 se inválido. */
+/* Width of an "N:M" aspect (multiple of 8, minimum 320); -1 if invalid. */
 static inline int ga_aspect_width_num(int num, int den)
 {
     int w;
@@ -51,8 +51,8 @@ static inline int ga_aspect_width_num(int num, int den)
     return w;
 }
 
-/* Largura a partir do rótulo: primeiro os presets ("4:3" = 320 nativos),
- * senão o "N:M" genérico. Devolve -1 se não for um rótulo. */
+/* Width from the label: first the presets ("4:3" = 320 native),
+ * then the generic "N:M". Returns -1 if not a label. */
 static inline int ga_aspect_width_label(const char *s)
 {
     int i, num = 0, den = 0;
@@ -72,7 +72,7 @@ static inline int ga_aspect_width_label(const char *s)
     return ga_aspect_width_num(num, den);
 }
 
-/* Nome do preset para uma largura; NULL se for personalizada. */
+/* Preset name for a width; NULL if custom. */
 static inline const char *ga_aspect_name(int width)
 {
     int i;

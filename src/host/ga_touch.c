@@ -1,4 +1,4 @@
-/* ga_touch.c — controle na tela e controle físico. Ver ga_touch.h. */
+/* ga_touch.c — screen control and physical control. See ga_touch.h. */
 #include "ga_touch.h"
 #include <math.h>
 #include <string.h>
@@ -87,14 +87,14 @@ void ga_pad_event(const SDL_Event *e)
                 SDL_GameControllerClose(ctl[k]); ctl[k] = NULL;
             }
         break;
-    case SDL_KEYDOWN:   /* botão "voltar" do Android = START (pausa) */
+    case SDL_KEYDOWN:   /* Android "back" button = START (pause) */
         if (e->key.keysym.sym == SDLK_AC_BACK) back_quadros = 8;
         break;
     default: break;
     }
 }
 
-/* ---- posições (em pixels da saída) ---- */
+/* ---- positions (in output pixels) ---- */
 typedef struct { float x, y, r; } Circ;
 static void layout(Circ *dp, Circ *ba, Circ *bb, Circ *bc, SDL_FRect *st)
 {
@@ -190,7 +190,7 @@ static void circulo(SDL_Renderer *r, float cx, float cy, float rad)
 }
 
 static const char *GLIFO(char c)
-{   /* 5x7, linhas de cima para baixo */
+{   /* 5x7, lines from top to bottom */
     switch (c) {
     case 'F': return "11111100001000011110100001000010000";
     case 'N': return "10001110011010110011100011000110001";
@@ -231,7 +231,7 @@ static void texto(SDL_Renderer *r, const char *s, float cx, float cy, float px)
     }
 }
 
-/* Cápsula com o mesmo fundo e borda dos controles de ação. */
+/* Capsule with the same background and border as action controls. */
 static void capsula(SDL_Renderer *r, const SDL_FRect *box, int pressed)
 {
     float radius = box->h * .5f;
@@ -256,7 +256,7 @@ static void capsula(SDL_Renderer *r, const SDL_FRect *box, int pressed)
     }
 }
 
-/* Polígonos em coordenadas relativas ao raio, rasterizados pelo SDL. */
+/* Polygons in coordinates relative to the radius, rasterized by SDL. */
 typedef struct { float x, y; } Ponto;
 static void poligono(SDL_Renderer *r, float cx, float cy, float size,
                      const Ponto *p, int n)

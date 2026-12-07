@@ -1,31 +1,30 @@
-/* vdp.c — modelo de VDP do Mega Drive (modo 5), suficiente para reproduzir os
- * quadros do Golden Axe a partir da VRAM/CRAM/VSRAM, como o hardware faria.
- *
- * O que este modelo cobre:
- *   - registradores 0..19 (com os valores de boot do Golden Axe);
- *   - VRAM 64 KiB com auto-incremento e comandos de endereço (VRAM/CRAM/VSRAM);
- *   - planos A e B com tabelas de nomes (prioridade, linha de paleta, flips),
- *     dimensões/mascara de repetição (registrador 16) e scroll por linha (VSRAM);
- *   - plano de janela (registros 17/18 definem o canto inicial);
- *   - sprites: tabela na VRAM, tamanhos 8x8/8x16/16x16/32x32 (registrador 1 bits
- *     5-4), limite de 80 por quadro e 20 por linha (H40) / 16 (H32);
- *   - mistura com prioridade: B < A < sprites, respeitando o bit de prioridade e a
- *     transparência (índice 0 da paleta).
- *
- * Pontos honestamente simplificados (documentados para a fase de paridade):
- *   - janela horizontal por linha usa apenas o limite global (r17/r18);
- *   - scroll horizontal é mantido por linha em `hscroll[]` (no hardware ele vem de
- *     escritas durante o HBlank; o port preenche esse vetor diretamente);
- *   - sombras/realces (shadow/highlight) e entrelaçado ainda não são implementados.
+/* vdp.c — VDP model for the Mega Drive (mode 5), sufficient to reproduce the Golden Axe frames from VRAM/CRAM/VSRAM, as the hardware would do.
+ * 
+ * What this model covers:
+ *   - registers 0..19 (with Golden Axe boot values);
+ *   - 64 KiB VRAM with auto-increment and address commands (VRAM/CRAM/VSRAM);
+ *   - Planes A and B with name tables (priority, palette line, flips),
+ *     repetition dimensions/mask (register 16) and line-by-line scrolling (VSRAM);
+ *   - Window plane (registers 17/18 define the starting corner);
+ *   - Sprites: table in VRAM, sizes 8x8/8x16/16x16/32x32 (register 1 bits
+ *     5-4), limit of 80 per frame and 20 per line (H40) / 16 (H32);
+ *   - Mixing with priority: B < A < sprites, respecting the priority bit and the
+ *     transparency (palette index 0).
+ * 
+ * Honestly simplified points (documented for the parity phase):
+ *   - Horizontal window per line uses only the global limit (r17/r18);
+ *   - Horizontal scrolling is maintained per line in `hscroll[]` (in hardware it comes
+ *     from writes during HBlank; the port fills this vector directly);
+ *   - Shadows/highlights and interlacing are not yet implemented.
  */
 #include "vdp.h"
 #include "png.h"
 #include "ga_smoke.h"
 
-/* Ferramentas que linkam o vdp.c sem o módulo de fumaça (ex.: verify_tex)
- * continuam compilando: sem ga_smoke.c o linker resolve estes símbolos fracos
- * e o render fica exatamente o do console (nenhuma camada é composta). Com o
- * módulo presente, as definições fortes de ga_smoke.c vencem. */
+/* Tools that link vdp.c without the smoke module (e.g., verify_tex)
+ * continue compiling: without ga_smoke.c the linker resolves these weak symbols
+ * and the render is exactly like the console (no layer is composited). With the
+ * module present, the strong definitions of ga_smoke.c win. */
 #if defined(__GNUC__)
 __attribute__((weak)) int ga_smoke_sample(const struct GaSmoke *s, int layer,
                                           int x, int y, uint32_t *out)
@@ -71,7 +70,7 @@ void vdp_write_reg(Vdp *v, int r, uint8_t val)
     v->reg[r] = val;
     if (r == 1) {
         v->display_enable = (val & 0x80) ? 1 : 0;
-        /* bits 5-4: tamanho dos sprites (0=8x8, 1=8x16, 2=16x16, 3=32x32) */
+        /* bits 5-4: sprite size (0=8x8, 1=8x16, 2=16x16, 3=32x32) */
     }
 }
 
@@ -85,12 +84,12 @@ void vdp_init(Vdp *v)
     v->ctrl_mem = 0;
     v->ctrl_addr = 0;
     v->frame_seconds = 1.0 / 60.0;          /* NTSC; PAL = 1/50 (r1 bit 3 decide) */
-    v->bg_planes = 2;                       /* fundo = plano B (mundo) por padrão */
-    v->bg_scale = 1;                        /* PNG do fundo 1:1 (sem reescala)    */
-    v->bg_filter = 1;                       /* reduz com box average por padrão   */
-    v->hd_filter = 1;                       /* tiles/atlas/sprites idem o fundo   */
-    v->out_scale = 1;                       /* framebuffer 1x (quadro do console) */
-    v->atlas_scale = 1;                     /* sem atlas: fator 1 (neutro)        */
+    v->bg_planes = 2;                       /* background = plane B (world) by default */
+    v->bg_scale = 1;                        /* background PNG 1:1 (no rescale)    */
+    v->bg_filter = 1;                       /* downsample with box average by default   */
+    v->hd_filter = 1;                       /* tiles/atlas/sprites same as background   */
+    v->out_scale = 1;                       /* framebuffer 1x (console frame) */
+    v->atlas_scale = 1;                     /* no atlas: factor 1 (neutral)        */
 }
 
 void vdp_write_ctrl(Vdp *v, uint16_t cmd)
@@ -100,14 +99,14 @@ void vdp_write_ctrl(Vdp *v, uint16_t cmd)
         return;
     }
     switch ((cmd >> 14) & 3) {
-    case 0:                                          /* bits altos do endereço */
+    case 0:                                          /* high bits of the address */
         v->ctrl_addr = (v->ctrl_addr & 0x3FFFu) | (((uint32_t)(cmd & 0x3Fu)) << 14);
         break;
     case 1:                                          /* VRAM: bits baixos (14) */
         v->ctrl_mem = 0;
         v->ctrl_addr = cmd & 0x3FFFu;
         break;
-    case 2:                                          /* VSRAM (0b10 com bit 15 limpo) */
+    case 2:                                          /* VSRAM (0b10 with bit 15 cleared) */
         v->ctrl_mem = 2;
         v->ctrl_addr = cmd & 0x7Eu;
         break;
@@ -136,7 +135,7 @@ void vdp_write_data(Vdp *v, uint16_t val)
             v->vram[(a + 1) & 0xFFFF] = (uint8_t)(val & 0xFF);
             v->ctrl_addr += 2;
         } else {
-            v->ctrl_addr += 1;                       /* incremento ímpar: só o byte alto */
+            v->ctrl_addr += 1;                       /* odd increment: only the high byte */
         }
     }
 }
@@ -151,11 +150,11 @@ void vdp_clear_vram(Vdp *v)
     if (v) memset(v->vram, 0, sizeof(v->vram));
 }
 
-/* Tira todos os sprites da tela, do jeito que um jogo faz: movendo o sprite para fora
- * da área visível. O campo de posição tem enrolamento módulo 512, então "esconder" não é
- * simplesmente usar um valor grande — com y = 511 o sprite voltaria a aparecer nas
- * primeiras linhas (py = y + 1). Usamos y = -32 (0x1E0), que deixa até o maior sprite
- * (32x32) inteiramente acima da tela: py = y + 32 ≥ 32 para qualquer linha visível. */
+/* Remove all sprites from the screen, like a game does: moving the sprite out
+ * of the visible area. The position field has modulo 512 wrapping, so "hiding" is not
+ * simply using a large value — with y = 511 the sprite would reappear at the
+ * first lines (py = y + 1). We use y = -32 (0x1E0), which keeps even the largest
+ * sprite (32x32) entirely above the screen: py = y + 32 ≥ 32 for any visible line. */
 void vdp_hide_sprites(Vdp *v)
 {
     if (!v) return;
@@ -163,16 +162,16 @@ void vdp_hide_sprites(Vdp *v)
     for (uint32_t s = 0; s < VDP_MAX_SPRITES; ++s) {
         const uint32_t a = (st + s * 8u) & 0xFFFFu;
         v->vram[a] = 0x01;                    v->vram[(a + 1u) & 0xFFFFu] = 0xE0;   /* y = -32 */
-        v->vram[(a + 2u) & 0xFFFFu] = 0x00;   v->vram[(a + 3u) & 0xFFFFu] = 0x00;   /* padrão/atributos */
+        v->vram[(a + 2u) & 0xFFFFu] = 0x00;   v->vram[(a + 3u) & 0xFFFFu] = 0x00;   /* standard/attributes */
         v->vram[(a + 4u) & 0xFFFFu] = 0x00;   v->vram[(a + 5u) & 0xFFFFu] = 0x00;   /* x */
         v->vram[(a + 6u) & 0xFFFFu] = 0x00;   v->vram[(a + 7u) & 0xFFFFu] = 0x00;   /* link */
     }
 }
 
-/* Copia células para a VRAM. Os dados das capturas já estão no formato nativo do
- * mode 5 (4bpp empacotado: 2 pixels por byte) — ao contrário do Master System, o
- * VDP do Mega Drive NÃO usa bitplanes (confirmado no jgenesis e no Genesis Plus GX,
- * update_bg_pattern_cache_m5). O nome "chunky" ficou por herança das ferramentas. */
+/* Copies cells to VRAM. Capture data is already in native mode 5 format
+ * (4bpp packed: 2 pixels per byte) — unlike the Master System, the Mega Drive
+ * VDP does NOT use bitplanes (confirmed in jgenesis and Genesis Plus GX,
+ * update_bg_pattern_cache_m5). The name "chunky" remains due to tool heritage. */
 void vdp_upload_chunky(Vdp *v, uint32_t vram_addr, const uint8_t *chunky, uint32_t n_cells)
 {
     vdp_write_vram(v, vram_addr, chunky, n_cells * 32u);
@@ -184,10 +183,10 @@ void vdp_load_palette_line(Vdp *v, int line, const uint16_t *words16)
     for (int i = 0; i < 16; ++i) v->cram[line * 16 + i] = words16[i] & 0x1FF;
 }
 
-/* Formato de CRAM do Mega Drive: ----BBB0 GGG0 RRR0 (9 bits usados). Cada canal tem
- * 8 níveis; a conversão para 8 bits usa a escala NÃO LINEAR do hardware usada pelo
- * jgenesis (vdp/colors.rs) e por tools/galayers.py — sem ela as cores saem ~30 %
- * mais escuras que a captura (as ferramentas antigas usavam 5 bits). */
+/* Mega Drive CRAM format: ----BBB0 GGG0 RRR0 (9 bits used). Each channel has
+ * 8 levels; conversion to 8 bits uses the NON-LINEAR scaling of the hardware used by
+ * jgenesis (vdp/colors.rs) and tools/galayers.py — without it colors come out ~30 %
+ * darker than the capture (old tools used 5 bits). */
 static const uint8_t NL[8] = { 0, 52, 87, 116, 144, 172, 206, 255 };
 
 uint32_t vdp_cram_rgb(const Vdp *v, uint16_t idx)
@@ -201,7 +200,7 @@ uint32_t vdp_cram_rgb(const Vdp *v, uint16_t idx)
                        |  (uint32_t)NL[b];
 }
 
-/* ---- endereços derivados dos registradores --------------------------------- */
+/* ---- derived addresses from registers --------------------------------- */
 
 static int vdp_h32(const Vdp *v) { return (v->reg[12] & 0x01) ? 0 : 1; }   /* R12 RS1 */
 
@@ -210,8 +209,8 @@ static uint32_t plane_b_base(const Vdp *v) { return ((uint32_t)(v->reg[4] & 7)) 
 static uint32_t window_base(const Vdp *v)   { return ((uint32_t)((v->reg[3] >> 1) & 0x3F)) << 11; }
 static uint32_t sprite_base(const Vdp *v)   { return ((uint32_t)(v->reg[5] & 0xFE)) << 9; }
 
-/* Dimensões dos planos (registrador 16): bits 1-0 = largura, bits 5-4 = altura;
- * 00=32, 01=64, 10/11=128 células (o stride da tabela de nomes é a largura). */
+/* Plane dimensions (register 16): bits 1-0 = width, bits 5-4 = height;
+ * 00=32, 01=64, 10/11=128 cells (the stride of the name table is the width). */
 static void plane_size(const Vdp *v, int *nx, int *ny)
 {
     static const int sz[4] = {32, 64, 128, 128};
@@ -225,7 +224,7 @@ static uint16_t rd_word_le(const Vdp *v, uint32_t a)
     return (uint16_t)((v->vram[a] << 8) | v->vram[(a + 1) & 0xFFFF]);
 }
 
-/* Acessores públicos dos endereços derivados. */
+/* Public accessor for derived addresses. */
 uint32_t vdp_plane_a_base(const Vdp *v) { return plane_a_base(v); }
 uint32_t vdp_plane_b_base(const Vdp *v) { return plane_b_base(v); }
 uint32_t vdp_window_base(const Vdp *v)  { return window_base(v); }
@@ -241,8 +240,8 @@ static uint32_t hd_key(uint16_t pattern, uint8_t pal, uint8_t flip, uint8_t row)
            ((uint32_t)(flip & 3) << 13) | ((uint32_t)row << 15);
 }
 
-/* Nome do arquivo de chave: p%03X_pal%u_f%u_%08X[_c%08X].png. O sufixo `_c`
- * (hash da CRAM) só sai no dump novo; pacotes antigos continuam sem. */
+/* Key file name: p%03X_pal%u_f%u_%08X[_c%08X].png. The suffix `_c`
+ * (CRAM hash) only appears in new dumps; old packages continue without it. */
 static void hd_name(char *out, size_t n, uint16_t pattern, uint8_t pal,
                     uint8_t flip, uint32_t thash, uint32_t cram) {
     if (cram)
@@ -252,10 +251,10 @@ static void hd_name(char *out, size_t n, uint16_t pattern, uint8_t pal,
         snprintf(out, n, "p%03X_pal%u_f%u_%08X.png", pattern, pal, flip, thash);
 }
 
-/* Hash do CONTEÚDO (32 bytes) do padrão na VRAM. É o que amarra um PNG do
- * pacote ao quadro de animação de onde ele foi despejado: o jogador/inimigo
- * reusa os mesmos números de padrão em quadros diferentes, então sem o hash o
- * override desenhava o quadro antigo por cima do atual. */
+/* Hash of the standard CONTENT (32 bytes) in VRAM. This is what binds a PNG from
+ * the package to the animation frame from which it was dumped: the player/enemy
+ * reuses the same pattern numbers in different frames, so without the hash the
+ * override would draw the old frame over the current one. */
 static uint32_t hd_pattern_hash(const Vdp *v, uint16_t pattern) {
     uint32_t a = ((uint32_t)(pattern & 0x7FF) << 5) & 0xFFFF;
     uint32_t h = 2166136261u;
@@ -269,7 +268,7 @@ static uint32_t hd_pattern_hash(const Vdp *v, uint16_t pattern) {
 
 static uint32_t hd_pat_hash_cached(const Vdp *v, uint16_t pattern) {
     uint32_t p = (uint32_t)(pattern & 0x7FF);
-    Vdp *m = (Vdp *)v;                       /* cache mutável (const p/ fora) */
+    Vdp *m = (Vdp *)v;                       /* mutable cache (const for outside) */
     if (!m->pat_hash_ok[p]) {
         m->pat_hash[p] = hd_pattern_hash(v, pattern);
         m->pat_hash_ok[p] = 1;
@@ -277,12 +276,13 @@ static uint32_t hd_pat_hash_cached(const Vdp *v, uint16_t pattern) {
     return m->pat_hash[p];
 }
 
-/* Hash das 16 cores da linha de paleta (CRAM). O MESMO padrão pode ser
- * recolorido pela CRAM (o $31 verde e o $32 roxo do Stage 1 compartilham a
- * arte): sem esse hash os dois despejos disputavam a mesma chave e um inimigo
- * saía com a cor do outro. O dump grava `_c%08X` no nome; o loader só aplica
- * quando a linha de paleta ainda é aquela (num flash a cor muda e o override
- * cai para o VDP — o comportamento seguro). */
+/* Hash for the 16 colors of the palette line (CRAM). The SAME standard can be
+ * recolored by CRAM (the $31 green and $32 purple of Stage 1 share the
+ * art): without this hash both dumps would have contested the same key and an
+ * enemy would exit with the other's color. The dump writes `_c%08X` in the
+ * name; the loader only applies when the palette line is still that one (in a
+ * flash the color changes and the override falls back to the VDP — the safe
+ * behavior). */
 static uint32_t hd_cram_hash_calc(const Vdp *v, uint8_t pal) {
     uint32_t h = 2166136261u;
     int i;
@@ -294,8 +294,8 @@ static uint32_t hd_cram_hash_calc(const Vdp *v, uint8_t pal) {
     return h ? h : 1u;
 }
 
-/* Versão com cache por quadro (o render amostra milhares de células; a CRAM
- * só muda entre quadros, e `vdp_render` zera o cache no começo). */
+/* Frame-based caching version (the renderer samples thousands of cells; CRAM
+ * only changes between frames, and `vdp_render` clears the cache at the start). */
 static uint32_t hd_cram_hash(const Vdp *v, uint8_t pal) {
     Vdp *m = (Vdp *)v;
     if (!m->hd_cram_ok[pal & 3]) {
@@ -305,13 +305,13 @@ static uint32_t hd_cram_hash(const Vdp *v, uint8_t pal) {
     return m->hd_cram[pal & 3];
 }
 
-/* Busca a textura da chave. `cur` é o hash de conteúdo do padrão na VRAM e
- * `cram` o hash da linha de paleta: com MAIS DE UMA entrada para a mesma
- * chave (padrão animado e/ou recolorido), prefere a que casa com os dois —
- * sem isso a escolha dependia da ordem de carga e um dos quadros saía com a
- * arte/cor do outro. Entradas sem hash de conteúdo (`thash == 0`, pacote
- * antigo) continuam valendo. `cram == 0` busca o formato antigo (sem CRAM no
- * nome), que vale para qualquer paleta. Devolve -1 se não existe. */
+/* Searches for the key texture. `cur` is the content hash of the pattern in VRAM and
+ * `cram` is the palette line hash: with MORE THAN ONE entry for the same
+ * key (animated pattern and/or recolored), prefer the one that matches both —
+ * without this the choice depended on load order and one of the frames would come out with the
+ * art/color of the other. Entries without content hash (`thash == 0`, old package)
+ * still count. `cram == 0` searches for the old format (without CRAM in the
+ * name), which applies to any palette. Returns -1 if it does not exist. */
 static int hd_find(const Vdp *v, uint32_t key, uint32_t cur, uint32_t cram) {
     uint32_t h;
     int first = -1;
@@ -352,7 +352,7 @@ void vdp_hd_tex_clear(Vdp *v) {
         for (i = 0; i < v->hd_count; i++) {
             free(v->hd[i].filtered);
             if (v->hd[i].owned)
-                free(v->hd[i].rgba);       /* atlas: pixels são do atlas_rgba */
+                free(v->hd[i].rgba);       /* atlas: pixels are from atlas_rgba */
         }
         free(v->hd);
         v->hd = NULL;
@@ -379,31 +379,31 @@ void vdp_hd_tex_free(Vdp *v) {
 int vdp_hd_tex_count(const Vdp *v) { return v ? v->hd_count : 0; }
 void vdp_hd_tex_set_sprites_only(Vdp *v, int on) { if (v) v->hd_sprites_only = on ? 1 : 0; }
 
-/* Textura HD resolvida para UMA célula 8x8, em coordenadas de TELA. `tex` NULL
- * = sem override; (dx,dy) = posição de tela dentro da célula (0..7). O PNG do
- * pacote é gravado "como aparece" (o dump já aplica o flip), e o render passa a
- * posição de tela — NÃO o pixel do padrão já espelhado, senão o flip seria
- * aplicado duas vezes (era o bug do esticamento). */
+/* HD texture resolved for a single 8x8 cell, in SCREEN coordinates. `tex` NULL
+ * = no override; (dx,dy) = screen position within the cell (0..7). The PNG from
+ * the package is saved "as is" (the dump already applies the flip), and the renderer
+ * passes the screen position — NOT the already-mirrored standard pixel, otherwise the
+ * flip would be applied twice (that was the stretching bug). */
 typedef struct HdCell {
     const VdpHdTex *tex;
     int dx, dy;
 } HdCell;
 
-/* Resolve a textura da chave (mesmas regras do antigo `hd_sample`): hash de
- * conteúdo e da CRAM escolhem a variante certa e desligam o override quando a
- * VRAM/CRAM mudou. Devolve NULL se não há textura (o pixel cai no VDP). */
+/* Resolve the texture of the key (same rules as the old `hd_sample`): hash of
+ * content and CRAM choose the right variant and disable the override when the
+ * VRAM/CRAM changed. Returns NULL if there is no texture (the pixel falls to the VDP). */
 static const VdpHdTex *hd_resolve_uncached(const Vdp *v, uint16_t pattern, uint8_t pal,
                                   uint8_t flip, int dy, HdCell *out) {
     int idx;
-    VdpHdTex *t;                  /* mutável: guarda seen_hash/ambiguous */
+    VdpHdTex *t;                  /* mutable: stores seen_hash/ambiguous */
     uint32_t cur;
 
     if (!v->hd_count || dy < 0 || dy > 7)
         return NULL;
-    /* O hash do conteúdo do padrão e o da CRAM valem para as buscas: com
-     * chaves repetidas (quadros da mesma animação e inimigos recoloridos) eles
-     * escolhem a entrada certa. Prioridade: linha+CRAM, bloco+CRAM e depois o
-     * pacote antigo sem CRAM (que vale para qualquer paleta). */
+    /* The hash of the pattern content and the CRAM hash are used for lookups: with
+     * repeated keys (frames of the same animation and recolored enemies) they
+     * choose the correct entry. Priority: line+CRAM, block+CRAM, and then the
+     * old package without CRAM (which applies to any palette). */
     cur = hd_pat_hash_cached(v, pattern);
     {
         uint32_t cram = hd_cram_hash(v, pal);
@@ -420,10 +420,10 @@ static const VdpHdTex *hd_resolve_uncached(const Vdp *v, uint16_t pattern, uint8
     t = &v->hd[idx];
     if (t->w <= 0 || t->h <= 0)
         return NULL;
-    /* Pacote com hash (dump novo): só vale se a VRAM ainda tem o conteúdo do
-     * quadro despejado. Pacote sem hash: aplica sempre, mas se o conteúdo do
-     * padrão mudar (padrão animado) o override é desligado na hora — antes ele
-     * desenhava o quadro errado sobre o certo. */
+    /* Package with hash (new dump): only valid if the VRAM still contains the content of
+     * the dumped frame. Package without hash: always applies, but if the default
+     * content changes (animated default) the override is disabled immediately — before it
+     * was drawing the wrong frame over the correct one. */
     if (t->thash) {
         if (cur != t->thash)
             return NULL;
@@ -439,8 +439,7 @@ static const VdpHdTex *hd_resolve_uncached(const Vdp *v, uint16_t pattern, uint8
     return t;
 }
 
-/* VRAM/CRAM e pacote sao constantes durante um render. Reutiliza inclusive
- * os misses dos pixels vizinhos; o inicio do quadro invalida todos os slots. */
+/* VRAM/CRAM and the packet are constants during a render. It even reuses pixel neighbor misses; the frame start invalidates all slots. */
 static const VdpHdTex *hd_resolve(const Vdp *v, uint16_t pattern, uint8_t pal,
                                  uint8_t flip, int dy, HdCell *out) {
     Vdp *m = (Vdp *)v;
@@ -454,9 +453,9 @@ static const VdpHdTex *hd_resolve(const Vdp *v, uint16_t pattern, uint8_t pal,
     return out->tex;
 }
 
-/* Amostra NEAREST da célula (regra antiga): sx = dx*w/8, sy = dy*h/8, com
- * clamp para dentro do PNG. Na variante de linha (`_y`), só a 1ª linha do
- * arquivo é usada. */
+/* NEAREST sample of the cell (old rule): sx = dx*w/8, sy = dy*h/8, with
+ * clamp to fit within the PNG. In the line variant (`_y`), only the 1st
+ * line of the file is used. */
 static uint32_t hd_nearest(const VdpHdTex *t, int dx, int dy) {
     int stride = t->stride ? t->stride : t->w;
     int sx = dx * t->w / 8;
@@ -466,17 +465,17 @@ static uint32_t hd_nearest(const VdpHdTex *t, int dx, int dy) {
     return t->rgba[(size_t)sy * (size_t)stride + (size_t)sx];
 }
 
-/* Amostra a célula para o subpixel (rx,ry) do pixel base, com escala de saída
- * S. Com o filtro HD ligado e o PNG maior que a célula na SAÍDA (w > 8*S no
- * eixo), faz box average por COBERTURA daquele subpixel: o intervalo coberto
- * em unidades do PNG é [g*w, (g+1)*w) com g = dx*S+rx e denominador 8*S — o
- * mesmo mapeamento contínuo da célula, SEM clamp/bleed das bordas vizinhas
- * (o último subpixel termina exatamente no fim da região). Alfa é
- * pré-multiplicado (transparente não puxa o RGB). A cor devolvida mantém o
- * alfa médio da área: o compositor final mistura a borda semi-transparente
- * com o cenário, em vez de desenhá-la como um bloco opaco.
- * Eixos menores/iguais à saída e o filtro desligado continuam nearest — com o
- * pacote HD ausente o caminho nem é chamado (paridade byte a byte). */
+/* Samples the cell for the subpixel (rx,ry) of the base pixel, with output scale
+ * S. With HD filter enabled and the PNG larger than the cell in OUTPUT (w > 8*S on
+ * the axis), performs box average by COVERAGE of that subpixel: the interval covered
+ * in PNG units is [g*w, (g+1)*w) with g = dx*S+rx and denominator 8*S — the
+ * same continuous mapping of the cell, WITHOUT clamp/bleed from neighboring edges
+ * (the last subpixel ends exactly at the end of the region). Alpha is
+ * premultiplied (transparent does not pull RGB). The returned color maintains the
+ * average alpha of the area: the final compositor blends the semi-transparent edge
+ * with the scene, instead of drawing it as an opaque block.
+ * Axes smaller or equal to output and filter disabled continue nearest — with the
+ * HD package absent the path is not even called (byte-by-byte parity). */
 static int hd_cell_sample_uncached(const Vdp *v, const HdCell *hc, int rx, int ry, int S,
                           uint32_t *out) {
     const VdpHdTex *t = hc->tex;
@@ -562,14 +561,14 @@ static int hd_cell_sample_uncached(const Vdp *v, const HdCell *hc, int rx, int r
     return ((*out >> 24) & 0xFF) != 0;
 }
 
-/* `top` usa alfa convencional (não pré-multiplicado) e fica sobre `bottom`.
- * O framebuffer continua opaco; a transparência dos PNGs HD só define quanto
- * da arte entra sobre o pixel que o Mega Drive já renderizou por baixo. */
+/* `top` uses conventional alpha (not premultiplied) and sits above `bottom`.
+ * The framebuffer remains opaque; the transparency of the HD PNGs only defines how much
+ * of the art enters over the pixel that the Mega Drive already rendered underneath. */
 static inline uint32_t rgba_over(uint32_t top, uint32_t bottom)
 {
     const unsigned a = top >> 24;
-    /* Fundos HD e quase todos os pixels internos dos sprites são opacos.
-     * Evita três divisões por pixel no caso dominante do render 4x/6x. */
+    /* HD backgrounds and almost all internal sprite pixels are opaque.
+     * Avoids three divisions per pixel in the dominant 4x/6x render case. */
     if (a == 255u) return top;
     if (a == 0u) return bottom;
     const unsigned ia = 255u - a;
@@ -586,9 +585,9 @@ static int hd_cell_varies(const Vdp *v, const HdCell *hc, int S) {
         (hc->tex->w > 8 * S || (hc->tex->row == 0xFF && hc->tex->h > 8 * S));
 }
 
-/* Filtra apenas as amostras realmente vistas. 0 = pendente, 1 = transparente;
- * as amostras box opacas sempre tem alfa FF. O pacote libera o cache junto
- * com a textura; mudar escala descarta o tamanho anterior. */
+/* Filters only the actually seen samples. 0 = pending, 1 = transparent;
+ * opaque box samples always have alpha FF. The package releases the cache along
+ * with the texture; changing scale discards the previous size. */
 static int hd_cell_sample(const Vdp *v, const HdCell *hc, int rx, int ry, int S,
                           uint32_t *out) {
     VdpHdTex *t = (VdpHdTex *)hc->tex;
@@ -615,7 +614,7 @@ static int hd_cell_sample(const Vdp *v, const HdCell *hc, int rx, int ry, int S,
     return 1;
 }
 
-/* Marca a chave (do bloco) como usada no quadro (para o dump). */
+/* Marks the key (of the block) as used in the frame (for the dump). */
 static void hd_mark(Vdp *v, uint16_t pattern, uint8_t pal, uint8_t flip) {
     uint32_t key;
     int i;
@@ -629,8 +628,8 @@ static void hd_mark(Vdp *v, uint16_t pattern, uint8_t pal, uint8_t flip) {
     v->hd_seen[v->hd_seen_n++] = key;
 }
 
-/* Marca a chave como vinda de um SPRITE (personagem). Acumula entre quadros
- * quando o modo --dump-chars está ligado (a lista não é zerada a cada quadro). */
+/* Marks the key as coming from a SPRITE (character). Accumulates between frames
+ * when the --dump-chars mode is on (the list is not cleared every frame). */
 static void hd_mark_spr(Vdp *v, uint16_t pattern, uint8_t pal, uint8_t flip) {
     uint32_t key;
     int i;
@@ -645,10 +644,10 @@ static void hd_mark_spr(Vdp *v, uint16_t pattern, uint8_t pal, uint8_t flip) {
     v->hd_seen_spr[v->hd_seen_spr_n++] = key;
 }
 
-/* Nome de chave aceito pelo loader:
+/* Key name accepted by the loader:
  *   p%x_pal%u_f%u[_y%u][_%x][_c%x].png
- * O `_c%x` é o hash da CRAM da linha de paleta (opcional; pacote antigo não
- * tem e vale para qualquer paleta). */
+ * The `_c%x` is the hash of the CRAM of the palette line (optional; old package does
+ * not have it and applies to any palette). */
 static int hd_parse_name(const char *name, unsigned *pattern, unsigned *pal,
                          unsigned *flip, unsigned *row, unsigned *thash,
                          unsigned *cram) {
@@ -678,7 +677,7 @@ static int hd_parse_name(const char *name, unsigned *pattern, unsigned *pal,
     return 1;
 }
 
-/* Garante a tabela hash e espaço no vetor do pacote. 1 = ok. */
+/* Ensures the hash table and space in the package vector. 1 = ok. */
 static int hd_reserve(Vdp *v) {
     if (!v->hd_hash) {
         v->hd_hash = calloc(HD_HASH_SIZE, sizeof(int));
@@ -696,8 +695,8 @@ static int hd_reserve(Vdp *v) {
     return 1;
 }
 
-/* Lê um arquivo de nome "p%03X_pal%u_f%u[_y%u][_hash][_cCRAM].png" e
- * acrescenta ao pacote. */
+/* Reads a file named "p%03X_pal%u_f%u[_y%u][_hash][_cCRAM].png" and
+ * adds it to the package. */
 static int hd_load_file(Vdp *v, const char *dir, const char *name) {
     char path[1024];
     unsigned pattern, pal, flip, row, thash, cram;
@@ -707,8 +706,8 @@ static int hd_load_file(Vdp *v, const char *dir, const char *name) {
 
     if (!hd_parse_name(name, &pattern, &pal, &flip, &row, &thash, &cram))
         return 0;
-    /* A carga sob demanda visita o índice mais de uma vez durante animações.
-     * Se esta variante exata já está em memória, não decodifica o PNG de novo. */
+    /* On-demand loading visits the index more than once during animations.
+     * If this exact variant is already in memory, it does not decode the PNG again. */
     if (hd_find(v, hd_key((uint16_t)pattern, (uint8_t)pal, (uint8_t)flip,
                           (uint8_t)row), (uint32_t)thash, (uint32_t)cram) >= 0)
         return 0;
@@ -760,7 +759,7 @@ static int hd_load_dir(Vdp *v, const char *dir, int clear) {
             n += hd_load_file(v, dir, e->d_name);
             continue;
         }
-        /* subpasta (ex.: title/, select/, stage1/): carrega um nível */
+        /* subfolder (e.g., title/, select/, stage1/): loads a level */
         snprintf(sub, sizeof sub, "%s/%s", dir, e->d_name);
         d2 = opendir(sub);
         if (!d2)
@@ -783,9 +782,9 @@ int vdp_hd_tex_load_add(Vdp *v, const char *dir) {
     return hd_load_dir(v, dir, 0);
 }
 
-/* Constrói o índice de nomes sem abrir os PNGs. O dump de inimigos pode ter
- * milhares de variantes; listar os nomes custa pouco, decodificar todas elas
- * na tela de abertura custa gigabytes. */
+/* Builds the name index without opening the PNGs. The enemy dump may have
+ * thousands of variants; listing the names costs little, decoding all of them
+ * on the startup screen costs gigabytes. */
 static int hd_lazy_index(Vdp *v, const char *dir) {
     DIR *d;
     struct dirent *e;
@@ -848,14 +847,14 @@ int vdp_hd_tex_load_sprites_used(Vdp *v, const char *dir) {
     return n;
 }
 
-/* ---- pacote-atlas (um PNG + keys.txt por cena) ---------------------------- */
+/* ---- pacote-atlas (a PNG + keys.txt per scene) ---------------------------- */
 
-/* Registra as células de um atlas já carregado. Percorre as linhas
- * `celula=... x= y= w= h= chave=p...png pasta=...` do keys.txt; x/y/w/h estão
- * na geometria BASE (1x) e são multiplicados pelo fator k derivado do PNG
- * (atlas_editado / base). Chaves já cobertas pelo pacote por tile são puladas
- * (o por-tile, carregado antes, vence); variantes da mesma chave dentro do
- * atlas entram todas. Devolve o nº de células registradas. */
+/* Registers the cells of an already loaded atlas. Iterates the lines
+ * `celula=... x= y= w= h= chave=p...png pasta=...` of keys.txt; x/y/w/h are
+ * in the BASE geometry (1x) and are multiplied by the factor k derived from the PNG
+ * (atlas_editado / base). Keys already covered by the package per tile are skipped
+ * (the per-tile, loaded before, wins); variants of the same key within the
+ * atlas all enter. Returns the number of registered cells. */
 static int hd_atlas_cells(Vdp *v, const char *keys_path, int base_w, int base_h,
                           int k) {
     char line[2048];
@@ -883,9 +882,9 @@ static int hd_atlas_cells(Vdp *v, const char *keys_path, int base_w, int base_h,
             continue;
         key = hd_key((uint16_t)pattern, (uint8_t)pal, (uint8_t)flip,
                      (uint8_t)row);
-        /* Chave já coberta pelo pacote por tile: ele vence. Duplicatas do
-         * próprio atlas (mesma chave, hashes de quadros diferentes) entram
-         * todas — a busca escolhe a que casa com a VRAM. */
+        /* Key already covered by the package per tile: it wins. Duplicates of the
+         * same atlas (same key, different frame hashes) all enter
+         * — the search chooses the one that fits VRAM. */
         {
             int ex = hd_find(v, key, 0, (uint32_t)cram);
             if (ex < 0)
@@ -902,10 +901,10 @@ static int hd_atlas_cells(Vdp *v, const char *keys_path, int base_w, int base_h,
         t->pal = (uint8_t)pal;
         t->flip = (uint8_t)flip;
         t->row = (uint8_t)row;
-        t->w = w * k;                     /* tamanho da célula no atlas     */
+        t->w = w * k;                     /* cell size in the atlas     */
         t->h = h * k;
         t->stride = v->atlas_w;           /* pixels por linha do atlas      */
-        t->owned = 0;                     /* pixels são de v->atlas_rgba    */
+        t->owned = 0;                     /* pixels are from v->atlas_rgba    */
         t->rgba = v->atlas_rgba + (size_t)(y * k) * (size_t)v->atlas_w +
                   (size_t)(x * k);
         t->thash = (uint32_t)thash;
@@ -982,7 +981,7 @@ int vdp_hd_atlas_load_add(Vdp *v, const char *png_path, const char *keys_path) {
 
 int vdp_hd_atlas_scale(const Vdp *v) { return v ? v->atlas_scale : 1; }
 
-/* ---- monta um atlas a partir de PNGs de chave (--dump-atlas) -------------- */
+/* ---- builds an atlas from PNGs of key (--dump-atlas) -------------- */
 
 #define ATLAS_MAX_TILES 8192
 #define ATLAS_MAX_RECS  (ATLAS_MAX_TILES * 4)
@@ -1011,8 +1010,8 @@ static uint64_t atlas_fnv1a(const uint8_t *p, size_t n) {
     return h;
 }
 
-/* Adiciona um arquivo ao atlas (dedup por conteúdo) e grava o registro do
- * keys.txt. Devolve 1 se o arquivo entrou (novo ou repetido). */
+/* Adds a file to the atlas (dedup by content) and writes the keys.txt record.
+ * Returns 1 if the file entered (new or duplicate). */
 static int atlas_add_file(AtlasTile *tiles, int *n_tiles, AtlasKeyRec *recs,
                           int *n_recs, const char *dir, const char *name) {
     char path[1024];
@@ -1055,9 +1054,9 @@ record:
     return 1;
 }
 
-/* Layout + escrita (PNG no `scale` pedido + keys.txt) a partir dos tiles já em
- * memória. É o corpo comum do `vdp_hd_atlas_build` (diretórios) e do
- * `vdp_hd_atlas_build_seen` (VRAM); não libera os tiles. */
+/* Layout + writing (PNG at the requested `scale` + keys.txt) from the tiles already in
+ * memory. It is the common body of `vdp_hd_atlas_build` (directories) and of
+ * `vdp_hd_atlas_build_seen` (VRAM); it does not release the tiles. */
 static int atlas_layout_write(const char *out_png, const char *out_keys,
                               int scale, int cols, AtlasTile *tiles,
                               int n_tiles, AtlasKeyRec *recs, int n_recs) {
@@ -1092,7 +1091,7 @@ static int atlas_layout_write(const char *out_png, const char *out_keys,
         int cy = (i / cols) * (cell + 2 * ATLAS_PAD) + ATLAS_PAD;
         tiles[i].cx = cx;
         tiles[i].cy = cy;
-        /* padding = borda esticada (clamp) para o upscaler nao sangrar */
+        /* padding = stretched border (clamp) for the upscaler not to bleed */
         for (y = -ATLAS_PAD; y < cell + ATLAS_PAD; y++) {
             for (x = -ATLAS_PAD; x < cell + ATLAS_PAD; x++) {
                 int tx = x - ox, ty = y - oy;
@@ -1187,12 +1186,12 @@ int vdp_hd_atlas_build(const char *out_png, const char *out_keys, int scale,
     return n;
 }
 
-/* ---- --dump-atlas sem gravar os PNGs 8x8 -----------------------------------
- * O modo novo monta o atlas direto das chaves coletadas em `v->hd_seen`
- * (VRAM/CRAM) e, para acumular entre sessões, funde o atlas já gravado na
- * pasta (PNG + keys.txt): o diretório fica só com <cena>_atlas.png,
- * <cena>_atlas_4x.png e <cena>_atlas_keys.txt. O modo antigo (PNGs por tile +
- * atlas montado do disco) continua no --dump-tiles. */
+/* ---- --dump-atlas without saving the 8x8 PNGs ---------------------------
+ * The new mode builds the atlas directly from keys collected in `v->hd_seen`
+ * (VRAM/CRAM) and, to accumulate across sessions, merges the already saved atlas
+ * in the folder (PNG + keys.txt): the directory ends up with only <scene>_atlas.png,
+ * <scene>_atlas_4x.png and <scene>_atlas_keys.txt. The old mode (PNGs per tile +
+ * atlas built from disk) remains in --dump-tiles. */
 
 typedef struct {
     char file[512];                  /* nome de chave p%03X_pal%u_f%u_%08X.png */
@@ -1201,14 +1200,14 @@ typedef struct {
     int w, h;
 } AtlasSrc;
 
-/* Ordena por nome de arquivo: é a ordem que o `readdir` devolvia no modo
- * antigo (NTFS lista em ordem alfabética), então o atlas sai idêntico. */
+/* Sorts by filename: this is the order `readdir` returned in the old mode
+ * (NTFS lists in alphabetical order), so the atlas comes out identical. */
 static int atlas_src_cmp(const void *a, const void *b) {
     return strcmp(((const AtlasSrc *)a)->file, ((const AtlasSrc *)b)->file);
 }
 
-/* Adiciona uma fonte ao atlas (dedup por conteúdo, como o `atlas_add_file`).
- * Consome `s->rgba` (libera se for repetido); devolve 1 se entrou. */
+/* Adds a font to the atlas (dedup by content, like `atlas_add_file`).
+ * Consumes `s->rgba` (releases if repeated); returns 1 if added. */
 static int atlas_add_src(AtlasTile *tiles, int *n_tiles, AtlasKeyRec *recs,
                          int *n_recs, AtlasSrc *s) {
     uint64_t hash;
@@ -1229,7 +1228,7 @@ static int atlas_add_src(AtlasTile *tiles, int *n_tiles, AtlasKeyRec *recs,
         }
     }
     if (*n_tiles >= ATLAS_MAX_TILES)
-        return 0;                    /* sem espaço: o chamador libera */
+        return 0;                    /* no space: the caller frees */
     tiles[*n_tiles].rgba = s->rgba;
     tiles[*n_tiles].w = s->w;
     tiles[*n_tiles].h = s->h;
@@ -1246,10 +1245,10 @@ record:
     return 1;
 }
 
-/* Lê um atlas já gravado (PNG + keys.txt) e devolve os tiles como fontes em
- * memória, para a rodada seguinte acumular. `skip` são os nomes da rodada
- * atual (vencem — equivale à última gravação do modo antigo). Devolve o nº de
- * fontes lidas. */
+/* Reads an already saved atlas (PNG + keys.txt) and returns the tiles as fonts in
+ * memory, for the next round to accumulate. `skip` are the names of the current
+ * round (expire — equivalent to the last save of the old mode). Returns the number of
+ * fonts read. */
 static int atlas_merge_existing(const char *png_path, const char *keys_path,
                                 AtlasSrc *src, int max, const AtlasSrc *skip,
                                 int n_skip) {
@@ -1331,7 +1330,7 @@ static int atlas_merge_existing(const char *png_path, const char *keys_path,
 
 static int tile_index(const Vdp *v, uint16_t pattern, int x, int y);
 
-/* Extrai o tile 8x8 da chave (VRAM/CRAM), igual ao `vdp_hd_tex_dump_flush`. */
+/* Extracts the 8x8 tile from the key (VRAM/CRAM), same as `vdp_hd_tex_dump_flush`. */
 static uint32_t *atlas_tile_from_vdp(const Vdp *v, uint32_t key, int *w, int *h) {
     uint16_t pattern = (uint16_t)(key & 0x7FF);
     uint8_t pal = (uint8_t)((key >> 11) & 3);
@@ -1426,7 +1425,7 @@ int vdp_hd_atlas_build_seen(const Vdp *v, const char *out_png,
     return n;
 }
 
-/* ---- dump das chaves vistas ---------------------------------------------- */
+/* ---- dump of seen keys -------------------------------------------------------- */
 
 void vdp_hd_tex_dump_begin(Vdp *v) {
     if (!v) return;
@@ -1435,7 +1434,7 @@ void vdp_hd_tex_dump_begin(Vdp *v) {
     v->hd_seen_n = 0;
 }
 
-/* --dump-chars: coleta SÓ as chaves de sprite e acumula entre quadros. */
+/* --dump-chars: collects ONLY sprite keys and accumulates across frames. */
 void vdp_hd_chars_dump_begin(Vdp *v) {
     if (!v) return;
     v->hd_dump_on = 1;
@@ -1447,7 +1446,7 @@ int vdp_hd_chars_dump_count(const Vdp *v) {
     return v ? v->hd_seen_spr_n : 0;
 }
 
-/* Índice de paleta do pixel (x,y) do bloco `pattern` (sem flip). */
+/* Palette index of the pixel (x,y) of block `pattern` (no flip). */
 static int tile_index(const Vdp *v, uint16_t pattern, int x, int y) {
     uint32_t pa = ((uint32_t)(pattern & 0x7FF) << 5) + (uint32_t)y * 4u;
     uint8_t b = v->vram[(pa + (uint32_t)(x >> 1)) & 0xFFFF];
@@ -1470,7 +1469,7 @@ int vdp_hd_tex_dump_flush(Vdp *v, const char *dir, const char *rom_path) {
     {
         char cmd[1200];
         snprintf(cmd, sizeof cmd, "if not exist \"%s\" mkdir \"%s\"", dir, dir);
-        if (system(cmd) != 0) { /* o fopen abaixo falha se não der */ }
+        if (system(cmd) != 0) { /* the fopen below fails if it does not succeed */ }
     }
 #endif
     snprintf(path, sizeof path, "%s/keys.txt", dir);
@@ -1505,16 +1504,16 @@ int vdp_hd_tex_dump_flush(Vdp *v, const char *dir, const char *rom_path) {
                     idx ? vdp_cram_rgb(v, (uint16_t)(pal * 16 + idx)) : 0u;
             }
         }
-        /* O hash do conteúdo e o da CRAM entram no nome: o loader só aplica o
-         * override quando a VRAM ainda tem aquele conteúdo e a linha de paleta
-         * ainda é aquela (padrão animado/recolorido = quadro certo). */
+        /* The content hash and the CRAM hash go into the name: the loader only applies the
+         * override when the VRAM still has that content and the palette line
+         * is still that one (default animated/recolored = correct frame). */
         hd_name(name, sizeof name, pattern, pal, flip,
                 hd_pattern_hash(v, pattern), hd_cram_hash_calc(v, pal));
         snprintf(path, sizeof path, "%s/%s", dir, name);
         if (ga_png_write_rgba(path, rgba, 8, 8))
             n++;
     }
-    /* keys.txt lista o diretório inteiro (todas as cenas já despejadas) */
+    /* keys.txt lists the entire directory (all scenes already dumped) */
     if (keys) {
         DIR *d = opendir(dir);
         struct dirent *e;
@@ -1541,10 +1540,10 @@ int vdp_hd_tex_dump_flush(Vdp *v, const char *dir, const char *rom_path) {
     return n;
 }
 
-/* --dump-magic: além dos sprites, despeja os padrões de PLANO acumulados na
- * janela (a magia de tela cheia do Golden Axe é desenhada no plano A como
- * bloco de VRAM, não como sprite). Mesmo caminho do flush normal, só força a
- * lista de planos (`hd_seen`), que o --dump-chars já vinha enchendo. */
+/* --dump-magic: besides sprites, dumps the accumulated PATTERN patterns in the
+ * window (the Golden Axe full-screen magic is drawn on plane A as a
+ * VRAM block, not as a sprite). Same path as normal flush, just forces the
+ * list of planes (`hd_seen`), which --dump-chars was already filling. */
 int vdp_hd_tex_dump_flush_planes(Vdp *v, const char *dir)
 {
     if (!v)
@@ -1562,9 +1561,9 @@ int vdp_sprite_scan(const Vdp *v, VdpSprite *out, int max)
 
     if (!v || !out || max <= 0)
         return 0;
-    /* Mesma cadeia de links do render; aqui a lista é a do QUADRO inteiro
-     * (não só a de uma linha). Só entram os sprites que tocam a tela de
-     * 320x224, com uma margem de 32 px para os que estão entrando/saindo. */
+    /* Same link chain as render; here the list is for the WHOLE FRAME
+     * (not just a line). Only sprites touching the 320x224 screen enter,
+     * with a 32 px margin for those entering/exiting. */
     while (sidx < (int)VDP_MAX_SPRITES && guard++ < (int)VDP_MAX_SPRITES) {
         const uint32_t e = st + (uint32_t)sidx * 8u;
         const int sy = (rd_word_le(v, e) & 0x1FF) - 128;
@@ -1611,8 +1610,8 @@ int vdp_sprite_compose(const Vdp *v, const VdpSprite *s, uint32_t **out,
         return 0;
     for (dy = 0; dy < s->h; dy++) {
         for (dx = 0; dx < s->w; dx++) {
-            /* posição de TELA -> pixel do padrão (o flip é do sprite inteiro,
-             * como no render; a célula sai da posição já espelhada) */
+            /* SCREEN position -> pattern pixel (the flip is for the whole sprite,
+             * like in render; the cell comes out from the already mirrored position) */
             int px = (s->flip & 1) ? s->w - 1 - dx : dx;
             int py = (s->flip & 2) ? s->h - 1 - dy : dy;
             uint16_t pat = (uint16_t)((s->pattern +
@@ -1652,9 +1651,9 @@ int vdp_sprite_tiles(const Vdp *v, const VdpSprite *s, VdpSpriteTile *out,
             out[n].flip = s->flip;
             out[n].hash = hd_pattern_hash(v, pat);
             out[n].cram = hd_cram_hash_calc(v, s->pal);
-            /* máscara do PRÓPRIO padrão, na orientação de TELA da célula (é a
-             * mesma que o sprite_split recorta): o pixel do bloco (bx,by) vem
-             * do padrão na posição (px&7,py&7) já resolvida pelo flip. */
+            /* mask of the OWN pattern, in the SCREEN orientation of the cell (it's the
+             * same that sprite_split cuts out): the pixel of the block (bx,by) comes
+             * from the pattern at position (px&7,py&7) already resolved by the flip. */
             out[n].mask = 0;
             for (by = 0; by < 8; by++)
                 for (bx = 0; bx < 8; bx++) {
@@ -1671,14 +1670,14 @@ int vdp_sprite_tiles(const Vdp *v, const VdpSprite *s, VdpSpriteTile *out,
     return n;
 }
 
-/* ---- componentes conexas dos sprites (rede de segurança do dump) ----------
- * O agrupamento por proximidade pode colar sprites de OUTRO ator na figura
- * (ex.: o pé do sprite no ar fica perto da cabeça de um inimigo). Estas
- * funções dão o corte fino: separam os sprites em componentes conexas (caixas
- * que se tocam com folga `gap` px) e apontam o componente principal — o que
- * contém a âncora (pé do ator) ou, sem âncora, o de maior área (a paleta
- * dominante do grupo é o desempate). O dump usa isso para descartar ilhas
- * desconectadas; ver sprite_group_prune em src/host/main_intro.c. */
+/* ---- connected components of sprites (safety net for dump) ----------
+ * Clustering by proximity can glue sprites of ANOTHER actor into the figure
+ * (e.g.: the sprite's foot in the air gets close to an enemy's head). These
+ * functions give the fine cut: separate sprites into connected components (boxes
+ * touching with a loose `gap` px) and point to the main component — the one
+ * containing the anchor (actor's foot) or, without anchor, the largest area (the
+ * dominant palette of the group is the tie-breaker). The dump uses this to discard
+ * disconnected islands; see sprite_group_prune in src/host/main_intro.c. */
 
 static int spr_touch(const VdpSprite *a, const VdpSprite *b, int gap)
 {
@@ -1756,7 +1755,7 @@ int vdp_sprite_main_component(const VdpSprite *sp, int n, int gap, int anc_x,
             if (has_anchor && spr_has_point(&sp[j], anc_x, anc_y, gap))
                 anc = 1;
         }
-        /* a âncora domina; a área decide; a paleta dominante desempata */
+        /* the anchor dominates; the area decides; the dominant palette breaks ties */
         score = (anc ? (1 << 28) : 0) + area + npal * 256;
         if (score > best_score) {
             best_score = score;
@@ -1771,14 +1770,14 @@ int vdp_sprite_main_component(const VdpSprite *sp, int n, int gap, int anc_x,
     return nk;
 }
 
-/* ---- componentes conexas PIXEL a pixel da figura composta -----------------
- * O corte por caixas de sprite (`vdp_sprite_main_component`) não separa o que
- * a figura mostra separado: duas caixas podem se tocar com folga 3 px e os
- * PIXELS não (foi o salto da Tyris, com a cabeça e o martelo do inimigo na
- * mesma caixa do corpo). Aqui o rótulo é por pixel opaco, com folga `gap` px
- * em Chebyshev (8-conectado + dilatação): peças a até `gap` px viram o mesmo
- * componente (a espada/rastro do efeito cola no corpo), peças distantes
- * (outro ator) ficam ilhas e são descartadas por `vdp_sprite_mask_main`. */
+/* ---- connected components PIXEL by PIXEL of the composite figure -----------------
+ * The cut by sprite boxes (`vdp_sprite_main_component`) does not separate what
+ * the figure shows separately: two boxes can touch with a loose 3 px gap and the
+ * PIXELS cannot (it was Tyris's jump, with the head and the enemy's hammer in the
+ * same box as the body). Here the label is by opaque pixel, with a `gap` px loose
+ * in Chebyshev (8-connected + dilation): pieces up to `gap` px become the same
+ * component (the sword/trail of the effect sticks to the body), distant pieces
+ * (another actor) become islands and are discarded by `vdp_sprite_mask_main`. */
 
 int vdp_sprite_rgba_components(const uint32_t *rgba, int w, int h, int gap,
                                int *label)
@@ -1932,7 +1931,7 @@ int vdp_sprite_split_tiles(const uint32_t *edited, int w, int h, int k,
     return n;
 }
 
-/* ---- fundo em PNG único por cena (opcional) ------------------------------ */
+/* ---- single background PNG per scene (optional) ------------------------------ */
 
 void vdp_hd_bg_clear(Vdp *v)
 {
@@ -1962,11 +1961,11 @@ int vdp_hd_bg_load(Vdp *v, const char *path)
     return 1;
 }
 
-/* Deriva o fator inteiro do PNG vs. o mundo exportado (o host conhece o
- * tamanho real — ver `--dump-bg`). Um PNG 4x (ex.: 6144x896 para um mundo
- * 1536x224) é amostrado como `px * 4`, ou seja, reduzido ao mundo sem
- * esticar/zoom e mantendo o alinhamento da câmera. O fator é o MENOR entre
- * largura e altura (aspect preservado); PNG menor que o mundo fica 1:1. */
+/* Derives the integer factor of the PNG vs. the exported world (the host knows the
+ * real size — see `--dump-bg`). A 4x PNG (e.g., 6144x896 for a 1536x224 world)
+ * is sampled as `px * 4`, i.e., reduced to the world without stretching/zooming
+ * and maintaining camera alignment. The factor is the MINIMUM between width and
+ * height (aspect preserved); a PNG smaller than the world becomes 1:1. */
 void vdp_hd_bg_set_world(Vdp *v, int w, int h)
 {
     int fx, fy;
@@ -1989,9 +1988,9 @@ int vdp_hd_bg_scale(const Vdp *v) { return v ? v->bg_scale : 1; }
 void vdp_set_bg_filter(Vdp *v, int on) { if (v) v->bg_filter = on ? 1 : 0; }
 int  vdp_bg_filter(const Vdp *v) { return (v && v->bg_filter) ? 1 : 0; }
 
-/* Filtro das texturas HD (tiles de plano, atlas e sprites): mesmo critério do
- * fundo. Desligado força nearest (--hd-nearest); sem pacote HD o render nem
- * entra na amostra (paridade byte a byte com o console). */
+/* HD texture filter (plane tiles, atlas, and sprites): same criterion as the
+ * background. Disabled forces nearest (--hd-nearest); without the HD package
+ * rendering is not sampled (byte-by-byte parity with the console). */
 void vdp_set_hd_filter(Vdp *v, int on) { if (v) v->hd_filter = on ? 1 : 0; }
 int  vdp_hd_filter(const Vdp *v) { return (v && v->hd_filter) ? 1 : 0; }
 
@@ -2039,9 +2038,9 @@ void vdp_hd_sky_stage1_set(Vdp *v, int on, uint32_t tick)
     v->hd_sky_tick = tick;
 }
 
-/* Disco suave inteiro (0..255), sem ponto flutuante: usado para as nuvens
- * discretas da primeira fase. A camada é desenhada ANTES dos planos, portanto
- * o PNG HD do cenário cobre as nuvens onde há árvores, muralhas ou chão. */
+/* Entire smooth disk (0..255), no floating point: used for the discrete clouds
+ * of the first phase. The layer is drawn BEFORE the planes, therefore
+ * the HD PNG of the scene covers the clouds where there are trees, walls, or ground. */
 static int hd_sky_disc(int x, int y, int cx, int cy, int rx, int ry)
 {
     int dx = x - cx, dy = y - cy;
@@ -2052,8 +2051,8 @@ static int hd_sky_disc(int x, int y, int cx, int cy, int rx, int ry)
     return 255 - d;
 }
 
-/* Céu HD do Stage 1: azul suave e três bancos de nuvem que atravessam a tela.
- * A posição em pixels usa o contador de VBlank; 1 ciclo dura cerca de 16 s. */
+/* Stage 1 HD Sky: soft blue and three cloud banks that cross the screen.
+ * The position in pixels uses the VBlank counter; 1 cycle lasts about 16 s. */
 static uint32_t hd_stage1_sky_sample(const Vdp *v, int x, int y)
 {
     int top, a = 0, i;
@@ -2062,7 +2061,7 @@ static uint32_t hd_stage1_sky_sample(const Vdp *v, int x, int y)
 
     if (!v->hd_sky_stage1 || y < 0 || y >= 118) return 0;
     top = 170 - (y * 42 / 118);
-    /* nuvens movem para a esquerda; o módulo dá continuidade fora da tela */
+    /* clouds move to the left; the module continues off-screen */
     x = (x + (int)(v->hd_sky_tick / 3u)) % 960;
     if (x < 0) x += 960;
     for (i = 0; i < 3; i++) {
@@ -2075,7 +2074,7 @@ static uint32_t hd_stage1_sky_sample(const Vdp *v, int x, int y)
         q = hd_sky_disc(x, y, cx + 37, cy + 4, 28, 11);
         if (q > a) a = q;
     }
-    /* azul com gradiente; a nuvem branca recebe borda translúcida natural */
+    /* blue with gradient; the white cloud receives a natural translucent border */
     {
         uint32_t sky = 0xFF000000u | ((uint32_t)(95 + top / 3) << 16) |
                        ((uint32_t)(185 + top / 3) << 8) | 235u;
@@ -2094,8 +2093,8 @@ void vdp_hd_bg_size(const Vdp *v, int *w, int *h)
     if (h) *h = v ? v->bg_h : 0;
 }
 
-/* Divisão com piso (o C trunca para zero; aqui precisamos do piso real para
- * coordenadas negativas de hscroll). */
+/* Floor division (C truncates to zero; here we need the real floor for
+ * negative hscroll coordinates). */
 static int bg_floor_div(int a, int b)
 {
     int q = a / b, r = a % b;
@@ -2104,22 +2103,21 @@ static int bg_floor_div(int a, int b)
     return q;
 }
 
-/* Amostra o PNG do fundo no pixel de SAÍDA. (px,py) = coordenada de plano do
- * pixel base (as mesmas da tabela de nomes: px = x − hscroll, py = y + vsram);
- * (rx,ry) = subpixel dentro do pixel base (0..S-1); S = escala de saída.
+/* Samples the background PNG at the OUTPUT pixel. (px,py) = plane coordinates of the base pixel (same as the name table: px = x − hscroll, py = y + vsram);
+ * (rx,ry) = subpixel within the base pixel (0..S-1); S = output scale.
  *
- * - fator F <= S (1:1 ou ampliação): nearest no centro do pixel de saída. Com
- *   F == S a amostra cai exatamente no pixel do PNG (1:1, 0 px de diferença);
- * - fator F > S (ex.: PNG 6x numa saída 4x): box average por cobertura. Cada
- *   pixel do PNG sob o pixel de saída entra com o peso da área coberta — o
- *   detalhe do upscale de IA vira média em vez de o nearest pular 1 de cada
- *   N pixels. A cor é a média pré-multiplicada pelo alfa (não puxa o RGB dos
- *   pixels transparentes) e o resultado só é opaco se a cobertura opaca passar
- *   de metade (senão o pixel cai no VDP, como no alfa 0 do nearest).
- *   `vdp_set_bg_filter(0)` força nearest também nesse caso (A/B da prova).
+ * - factor F <= S (1:1 or zoom): nearest at the center of the output pixel. With
+ *   F == S the sample falls exactly on the PNG pixel (1:1, 0 px difference);
+ * - factor F > S (e.g., PNG 6x on a 4x output): box average by coverage. Each
+ *   PNG pixel under the output pixel enters with the weight of the covered area — the
+ *   detail of the AI upscale becomes an average instead of nearest skipping 1 of every
+ *   N pixels. The color is the premultiplied alpha average (does not pull RGB from
+ *   transparent pixels) and the result is only opaque if the opaque coverage passes
+ *   half (otherwise the pixel falls to the VDP, like in alpha 0 of nearest).
+ *   `vdp_set_bg_filter(0)` forces nearest in that case too (A/B of the proof).
  *
- * Repetição (módulo) nas bordas, como uma tira de mundo; 1 quando o pixel é
- * opaco (alfa != 0). */
+ * Repetition (modulo) at the edges, like a world strip; 1 when the pixel is
+ * opaque (alpha != 0). */
 static int bg_sample(const Vdp *v, int px, int py, int rx, int ry, int S,
                      uint32_t *out)
 {
@@ -2134,10 +2132,10 @@ static int bg_sample(const Vdp *v, int px, int py, int rx, int ry, int S,
     if (S < 1)
         S = 1;
     if (F == S) {
-        /* Caso normal do pacote atual (fundo 4x em saída 4x). A fórmula
-         * genérica abaixo faz divisões para cada subpixel; aqui a coordenada
-         * já é exatamente px*F+rx. Os laços substituem o módulo caro e os
-         * deslocamentos nunca passam de uma volta no mapa durante o jogo. */
+        /* Normal case of the current package (4x background in 4x output). The formula
+         * below performs divisions for each subpixel; here the coordinate
+         * is already exactly px*F+rx. The loops replace the expensive modulo and the
+         * offsets never exceed one wrap in the map during the game. */
         int sx = px * F + rx;
         int sy = py * F + ry;
         while (sx < 0) sx += v->bg_w;
@@ -2148,7 +2146,7 @@ static int bg_sample(const Vdp *v, int px, int py, int rx, int ry, int S,
         return ((*out >> 24) & 0xFF) != 0;
     }
     if (F <= S || !v->bg_filter) {
-        /* nearest no centro do pixel de saída: em F == S dá px*F + rx */
+        /* nearest at the center of the output pixel: in F == S gives px*F + rx */
         int bx = bg_floor_div((2 * (px * S + rx) + 1) * F, 2 * S);
         int by = bg_floor_div((2 * (py * S + ry) + 1) * F, 2 * S);
         int sx = bx % v->bg_w; if (sx < 0) sx += v->bg_w;
@@ -2208,12 +2206,12 @@ uint32_t vdp_tile_pixel_rgba(const Vdp *v, uint16_t pattern, uint8_t pal,
     return idx ? vdp_cram_rgb(v, (uint16_t)(((pal & 3) * 16) + idx)) : 0u;
 }
 
-/* Lê o pixel (px,py) de um plano/janela e devolve a cor do VDP, a prioridade,
- * se o pixel é opaco e as coordenadas de plano para a amostra do fundo
- * (`out_bg` = 1 quando o fundo em PNG pode atuar neste plano). A textura HD da
- * célula (se houver) sai resolvida em `out_cell` — a amostra por subpixel é
- * feita em `vdp_render` (box average quando S < fator da textura), o que deixa
- * a opacidade variar dentro do pixel base como no fundo. */
+/* Reads the pixel (px,py) from a plane/window and returns the VDP color, priority,
+ * whether the pixel is opaque, and the plane coordinates for the background sample
+ * (`out_bg` = 1 when the PNG background can act on this plane). The HD texture of
+ * the cell (if any) is resolved in `out_cell` — the subpixel sample is
+ * performed in `vdp_render` (box average when S < texture factor), which allows
+ * opacity to vary within the base pixel as in the background. */
 static uint32_t plane_pixel_color(const Vdp *v, uint32_t nametable, int px, int py,
                                   int nx, int ny, int bg_plane, int *out_prio,
                                   int *out_op, int *out_bg,
@@ -2221,22 +2219,22 @@ static uint32_t plane_pixel_color(const Vdp *v, uint32_t nametable, int px, int 
     int cx = ((px >> 3) % nx + nx) % nx;
     int cy = ((py >> 3) % ny + ny) % ny;
     uint16_t e = rd_word_le(v, nametable + (uint32_t)(cy * nx + cx) * 2u);
-    /* Em área extra, a VRAM pode conter uma caixa de diálogo que o console
-     * não mostraria. No visual original reconstrói o tile do próprio mapa. */
+    /* In extra area, VRAM may contain a dialog box that the console
+     * would not display. In the original visual, it reconstructs the map's own tile. */
     if (restore_world && v->bg_expect && v->bg_expect_w > 0 && v->bg_expect_h > 0) {
         int wx = ((px >> 3) % v->bg_expect_w + v->bg_expect_w) % v->bg_expect_w;
         int wy = ((py >> 3) % v->bg_expect_h + v->bg_expect_h) % v->bg_expect_h;
         e = v->bg_expect[wy * v->bg_expect_w + wx];
     }
-    int dx = px & 7, dy = py & 7;                    /* posição na TELA (p/ o PNG) */
-    int x = dx, y = dy;                              /* pixel do padrão (p/ a VRAM) */
+    int dx = px & 7, dy = py & 7;                    /* position on SCREEN (for the PNG) */
+    int x = dx, y = dy;                              /* pixel of the standard (for VRAM) */
     int pal, prio;
 
     out_cell->tex = NULL;
     out_cell->dx = dx;
     out_cell->dy = dy;
     if (bg_plane == 1 && v->pa_hide_on && !v->objhd_off &&
-        v->pa_hide[(cy * nx + cx) & 8191]) {        /* explosão desenhada inteira */
+        v->pa_hide[(cy * nx + cx) & 8191]) {        /* entire explosion drawn */
         *out_bg = 0; *out_bpx = px; *out_bpy = py;
         *out_prio = 0; *out_op = 0;
         return 0;
@@ -2246,9 +2244,9 @@ static uint32_t plane_pixel_color(const Vdp *v, uint32_t nametable, int px, int 
         int wx = ((px >> 3) % v->bg_expect_w + v->bg_expect_w) % v->bg_expect_w;
         int wy = ((py >> 3) % v->bg_expect_h + v->bg_expect_h) % v->bg_expect_h;
         if (v->bg_expect[wy * v->bg_expect_w + wx] != e) {
-            /* célula fora do mapa: o jogo escreveu por cima (caixa de diálogo, magia).
-             * Padrão VAZIO = o jogo só apagou o cenário (dragão da Tyris): no HD o
-             * cenário continua. */
+            /* cell outside the map: the game wrote over it (dialogue box, magic).
+             * Default VAZIO = the game only cleared the scenery (Tyris dragon): on HD the
+             * scenery remains. */
             const uint8_t *pp = &v->vram[((uint32_t)(e & 0x7FF) << 5) & 0xFFFF];
             int vazio = 1;
             for (int i = 0; i < 32; i++) if (pp[i]) { vazio = 0; break; }
@@ -2275,12 +2273,12 @@ static uint32_t plane_pixel_color(const Vdp *v, uint32_t nametable, int px, int 
     }
 }
 
-/* Cor do VDP de um pixel de sprite 8x8 dentro da célula e a textura HD
- * resolvida. (dx,dy) = posição de TELA dentro da célula (p/ o PNG, que é "como
- * aparece"); (x,y) = pixel do padrão a ler na VRAM (já com o flip aplicado).
- * `out_op` = opacidade do VDP; `out_hd` = a amostra NEAREST da textura tem
- * alfa != 0 (é o critério de seleção do sprite no pixel base, o mesmo de
- * antes); a cor/opacidade final de cada subpixel sai do `hd_cell_sample`. */
+/* VDP color of an 8x8 sprite pixel within the cell and the resolved HD texture.
+ * (dx,dy) = SCREEN position within the cell (for the PNG, which is "how it looks");
+ * (x,y) = standard pixel to read from VRAM (already with flip applied).
+ * `out_op` = VDP opacity; `out_hd` = the NEAREST sample of the texture has
+ * alpha != 0 (it is the sprite selection criterion for the base pixel, the same as
+ * before); the final color/opacity of each subpixel comes from `hd_cell_sample`. */
 static uint32_t sprite_pixel_color(const Vdp *v, uint16_t pattern, int pal,
                                    int flip, int dx, int dy, int x, int y,
                                    int *out_op, int *out_hd, HdCell *out_cell) {
@@ -2302,19 +2300,19 @@ static uint32_t sprite_pixel_color(const Vdp *v, uint16_t pattern, int pal,
     }
 }
 
-/* Compõe uma cor da fumaça (RGB JÁ pré-multiplicado pelo alfa) sobre o pixel
- * do VDP. Normal = source-over; aditiva = soma com saturação. Sem fumaça no
- * pixel (a == 0) devolve o destino intacto — é o que garante a paridade com o
- * modo desligado.
+/* Composes a smoke color (RGB already premultiplied by alpha) over the VDP pixel
+ * Normal = source-over; additive = adds with saturation. No smoke on the
+ * pixel (a == 0) returns the destination intact — this ensures parity with the
+ * disabled mode.
  *
- * `always_inline`: no laço de saída (até 2,6 M pixels em 6x) a chamada de
- * função dominava o custo do blend; os chamadores só entram aqui quando a
- * amostra tem alfa (a != 0).
+ * `always_inline`: in the output loop (up to 2.6M pixels in 6x) the function
+ * call dominated the blend cost; callers only reach here when the sample has
+ * alpha (a != 0).
  *
- * Normal em SWAR: multiplica os canais R/B e G juntos (2 muls de 32 bits em
- * vez de 3 divisões por canal) com >> 8 no lugar de /255 — o erro é de no
- * máximo 1 LSB por canal e não há estouro entre bytes (cada lane fica
- * <= 65025 e a soma final <= 255). */
+ * Normal in SWAR: multiplies the R/B and G channels together (2 32-bit muls
+ * instead of 3 divisions per channel) with >> 8 instead of /255 — the error
+ * is at most 1 LSB per channel and there is no overflow between bytes (each
+ * lane stays <= 65025 and the final sum <= 255). */
 static inline __attribute__((always_inline))
 uint32_t smoke_blend(uint32_t sc, uint32_t dst, int additive)
 {
@@ -2341,12 +2339,12 @@ uint32_t smoke_blend(uint32_t sc, uint32_t dst, int additive)
 
 static int fdiv(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
 
-/* Desenha as imagens HD inteiras dos objetos (objhd.c) por cima do quadro.
- * Ordem: da entrada da SAT maior (atrás) para a menor (frente). Um pixel não
- * é pintado quando, no pixel base, há plano de prioridade 1 opaco e o objeto
- * tem prioridade 0, ou quando um sprite NÃO escondido de índice menor (mais à
- * frente) está visível. A amostra é a do centro do pixel de saída; com a
- * imagem maior que a saída faz a média do bloco. */
+/* Draws the entire HD images of objects (objhd.c) over the frame.
+ * Order: from the largest SAT input (back) to the smallest (front). A pixel is
+ * not painted when, at the base pixel, there is an opaque priority 1 plane and
+ * the object has priority 0, or when a non-hidden sprite of a smaller index
+ * (more front) is visible. The sample is from the center of the output pixel;
+ * with the image larger than the output it averages the block. */
 static void objdraw_pass(Vdp *v, uint32_t *fb, int w, int h, int S,
                          int bw, int bh, int xoff)
 {
@@ -2369,7 +2367,7 @@ static void objdraw_pass(Vdp *v, uint32_t *fb, int w, int h, int S,
         int x1 = fdiv((Xlo + d->w + bxs * K) * S, K) + 2;
         int y0 = fdiv((Ylo + bys * K) * S, K) - 1;
         int y1 = fdiv((Ylo + d->h + bys * K) * S, K) + 2;
-        const int blk = (K > S) ? K / S : 1;      /* média do bloco (redução) */
+        const int blk = (K > S) ? K / S : 1;      /* block average (reduction) */
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;
         if (x1 > w) x1 = w;
@@ -2415,13 +2413,13 @@ static void objdraw_pass(Vdp *v, uint32_t *fb, int w, int h, int S,
                          ((sg / sa) << 8) | (sb / sa);
                 }
                 if ((d->tint >> 24) == 0x01 && (px >> 24)) {   /* flash colorido da magia: */
-                    const uint32_t t = d->tint;                /* HD x cor, mantém volume */
+                    const uint32_t t = d->tint;                /* HD x color, maintains volume */
                     unsigned l = (((px >> 16) & 0xFF) * 3u + ((px >> 8) & 0xFF) * 6u + (px & 0xFF)) / 10u;
                     unsigned r = ((t >> 16) & 0xFF) * l / 160u, g = ((t >> 8) & 0xFF) * l / 160u,
                              b = (t & 0xFF) * l / 160u;
                     px = (px & 0xFF000000u) | ((r > 255 ? 255 : r) << 16) |
                          ((g > 255 ? 255 : g) << 8) | (b > 255 ? 255 : b);
-                } else if (d->tint && (px >> 24)) {   /* piscar: silhueta da cor do jogo */
+                } else if (d->tint && (px >> 24)) {   /* blink: silhouette of the game color */
                     const uint32_t t = d->tint;
                     px = (px & 0xFF000000u) |
                          ((((t >> 16) & 0xFF) * 4u + ((px >> 16) & 0xFF)) / 5u << 16) |
@@ -2440,18 +2438,18 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
 {
     if (!v || !fb) return 0;
 
-    /* `out_scale` > 1: o host renderiza no tamanho da janela (ex.: 4x) e o
-     * fundo HD é amostrado no subpixel de saída — sem isso o PNG 6x era
-     * reduzido ao quadro de 320x224 e o detalhe do upscale se perdia. O
-     * conteúdo do VDP (planos/janela/sprites) é resolvido por pixel BASE e
-     * replicado; só a amostra do fundo varia dentro do pixel. */
+    /* `out_scale` > 1: the host renders at window size (e.g., 4x) and the HD
+     * background is sampled at the output subpixel — without this the 6x PNG
+     * would be reduced to the 320x224 frame and upscale detail would be lost.
+     * The VDP content (planes/window/sprites) is resolved per BASE pixel and
+     * replicated; only the background sample varies within the pixel. */
     const int S = (v->out_scale > 0) ? v->out_scale : 1;
     const int bw = (w + S - 1) / S;                  /* largura do console   */
     const int bh = (h + S - 1) / S;                  /* altura do console    */
 
-    /* O cache do hash de conteúdo dos padrões vale para o quadro: a VRAM pode
-     * mudar (upload de animação) entre quadros. O mesmo para a CRAM (flash da
-     * magia/dano), que decide a variante `_c` da chave. */
+    /* The content hash cache for patterns is valid per frame: VRAM can change
+     * (animation upload) between frames. The same applies to CRAM (magic/damage
+     * flash), which decides the `_c` variant of the key. */
     if (v->hd_count) {
         memset(v->pat_hash_ok, 0, sizeof v->pat_hash_ok);
         memset(v->hd_cram_ok, 0, sizeof v->hd_cram_ok);
@@ -2464,26 +2462,26 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
     const uint32_t abase = plane_a_base(v);
     const uint32_t bbase = plane_b_base(v);
     const uint32_t wbase = window_base(v);
-    const int win_x = v->reg[17] & 0xFF;             /* 0 = janela começa na coluna 0 */
+    const int win_x = v->reg[17] & 0xFF;             /* 0 = window starts at column 0 */
     const int win_y = v->reg[18] & 0xFF;
-    /* R7: bits 5-4 = linha de paleta, bits 3-0 = cor do fundo */
+    /* R7: bits 5-4 = palette line, bits 3-0 = background color */
     const uint32_t backdrop =
         vdp_cram_rgb(v, ((v->reg[7] >> 4) & 3) * 16 + (v->reg[7] & 0x0F));
     const int max_per_line = vdp_h32(v) ? 16 : 20;
     const uint32_t st = sprite_base(v);
-    /* widescreen: o quadro de 320 px do console fica centrado — todo o
-     * conteúdo (planos, janela e sprites) desloca de xoff. Com 0, idêntico. */
+    /* widescreen: the console's 320 px frame is centered — all content (planes,
+     * window, and sprites) shifts by xoff. With 0, identical. */
     const int xoff = v->wide_extra / 2;
-    /* fumaça: mistura global (0 normal, 1 aditiva); NULL/modo 0 = desligada.
-     * `smoke_on` evita até a chamada de amostra por pixel no modo desligado. */
+    /* smoke: global mix (0 normal, 1 additive); NULL/mode 0 = disabled.
+     * `smoke_on` avoids even the per-pixel sample call in disabled mode. */
     const int smoke_on = (v->smoke && ga_smoke_mode(v->smoke)) ? 1 : 0;
     const int smoke_add = v->smoke ? ga_smoke_additive(v->smoke) : 0;
 
     int drawn_total = 0;
     v->sprite_overflow = 0;
 
-    /* imagem HD por objeto (objhd.c): só com imagens no quadro. Sem elas nada
-     * abaixo muda (paridade com o render do console). */
+    /* HD image per object (objhd.c): only with images on the frame. Without them
+     * nothing below changes (parity with console render). */
     const int objhd = (v->objdraw_n > 0 && !v->objhd_off) ? 1 : 0;
     if (objhd && v->tag_cap < bw * bh) {
         free(v->tag_hi); free(v->tag_spr);
@@ -2494,18 +2492,18 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
     const int objtag = objhd && v->tag_cap >= bw * bh;
 
     for (int by = 0; by < bh; ++by) {
-        /* scroll vertical: R11 bit 2 = 0 -> tela inteira, com a VSRAM[0] para
-         * o plano A e a VSRAM[1] para o plano B (caso do titulo/opcoes);
-         * 1 -> por coluna de 16 px (2 palavras por coluna). */
+        /* vertical scroll: R11 bit 2 = 0 -> full screen, with VSRAM[0] for plane A
+     * and VSRAM[1] for plane B (case of title/options);
+     * 1 -> per 16 px column (2 words per column). */
         const int vs_two_cell = (v->reg[11] & 0x04) != 0;
         const int vy_a = (int)v->vsram[0];
         const int vy_b = (int)v->vsram[1];
-        /* scroll horizontal: o modo sao os bits 1-0 do R11 (o R12 so tem o
-         * tamanho H40 e o RS0):
-         *   00 = tela inteira; 01 = invalido (repete as 8 primeiras linhas);
-         *   10 = por celula (a cada 8 linhas); 11 = por linha.
-         * A tabela tem DUAS palavras por entrada: a 1a e do plano A e a 2a do
-         * plano B. O host preenche `hscroll[]` por linha (base+4*y). */
+        /* horizontal scroll: the mode is bits 1-0 of R11 (R12 only has H40 size and
+     * RS0):
+     *   00 = full screen; 01 = invalid (repeats first 8 lines);
+     *   10 = per cell (every 8 lines); 11 = per line.
+     * The table has TWO words per entry: the 1st for plane A and the 2nd for
+     * plane B. The host fills `hscroll[]` per line (base+4*y). */
         const int hmode = v->reg[11] & 0x03;
         const int hidx = (hmode == 0) ? 0
                        : (hmode == 1) ? (by & 7)
@@ -2513,13 +2511,13 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
         const int hmax = (int)(sizeof(v->hscroll) / sizeof(v->hscroll[0]));
         const int hs = (hidx < hmax) ? (int)v->hscroll[hidx] : 0;
         const int hs_b = (hidx < hmax) ? (int)v->hscroll_b[hidx] : 0;
-        /* Base da composição: só existe quando o host confirmou o fundo HD
-         * do Stage 1. Nos demais modos continua exatamente o backdrop VDP. */
+        /* Composition base: only exists when the host confirmed the Stage 1 HD
+     * background. In other modes it remains exactly the VDP backdrop. */
         const uint32_t sky_col = hd_stage1_sky_sample(v, 0, by);
 
-        /* varredura de sprites da linha: segue a cadeia de link a partir do sprite 0.
-         * Tamanho por sprite: word1 bits 8-9 = altura-1 células, bits 10-11 = largura-1;
-         * x=0 (SAT) fica 128 px à esquerda da tela, então x=0 esconde o sprite. */
+        /* sprite line scan: follows the link chain starting from sprite 0.
+     * Size per sprite: word1 bits 8-9 = height-1 cells, bits 10-11 = width-1;
+     * x=0 (SAT) is 128 px left of the screen, so x=0 hides the sprite. */
         int list[VDP_MAX_SPRITES];
         int n = 0;
         {
@@ -2543,24 +2541,24 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
         }
 
         for (int bx = 0; bx < bw; ++bx) {
-            /* Candidatos por camada (cor, opacidade e bit 15 da tabela/atributo).
-             * O vencedor sai do CÓDIGO EFETIVO do hardware, o mesmo do
-             * `determine_pixel_color` do jgenesis (oráculo):
-             *   sprite prio1 = 3 > plano A prio1 = plano B prio1 = 2
-             *   > sprite prio0 = 1 > plano A prio0 = plano B prio0 = 0,
-             * com o plano A ganhando o empate contra o B (A é sempre a frente
-             * de B quando os dois têm o mesmo bit). Era o caso do menu do
-             * título: plano A prio0 sobre nuvens (plano B prio0) — a regra
-             * antiga deixava o B por cima e o texto sumia atrás das nuvens.
-             * As coordenadas de plano de A/B ficam guardadas para a amostra do
-             * fundo HD, que varia por subpixel de saída. */
+            /* Candidates per layer (color, opacity, and bit 15 of the table/attribute).
+             * The winner comes from the hardware's EFFECTIVE CODE, the same as
+             * `determine_pixel_color` in jgenesis (oracle):
+             *   sprite prio1 = 3 > plane A prio1 = plane B prio1 = 2
+             *   > sprite prio0 = 1 > plane A prio0 = plane B prio0 = 0,
+             * with plane A winning ties against B (A is always in front of B when
+             * both have the same bit). This was the case for the title menu:
+             * plane A prio0 over clouds (plane B prio0) — the old rule left B on
+             * top and the text disappeared behind the clouds.
+             * Plane A/B coordinates are stored for the HD background sample, which
+             * varies per output subpixel. */
             uint32_t a_col = 0, b_col = 0, s_col = 0;
             int a_op = 0, b_op = 0, s_op = 0;
-            int s_vdp_op = 0;                /* opacidade do VDP (sem override) */
+            int s_vdp_op = 0;                /* VDP opacity (no override) */
             int a_prio = 0, b_prio = 0, s_prio = 0;
             int a_bg = 0, b_bg = 0;
             int a_bpx = 0, a_bpy = 0, b_bpx = 0, b_bpy = 0;
-            HdCell a_cell, b_cell, s_cell;   /* textura HD de cada camada */
+            HdCell a_cell, b_cell, s_cell;   /* HD texture for each layer */
             int hd_hit = 0;                  /* override HD aplicado neste pixel */
 
             a_cell.tex = b_cell.tex = s_cell.tex = NULL;
@@ -2569,7 +2567,7 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                                    (win_x != 0 || win_y != 0) &&
                                    (xoff == 0 || (bx >= xoff && bx < xoff + (vdp_h32(v) ? 256 : 320))));
             if (in_window) {
-                /* a janela substitui o plano A (mesmo buffer no hardware) */
+                /* the window replaces plane A (same buffer in hardware) */
                 a_col = plane_pixel_color(v, wbase, bx - xoff, by, pnx, pny, 0,
                                           &a_prio, &a_op,
                                           &a_bg, &a_bpx, &a_bpy, &a_cell, 0);
@@ -2577,9 +2575,9 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 int vya = vy_a, vyb = vy_b;
                 int bpx = bx - xoff - hs_b;
                 if (xoff > 0 && v->world_w <= 0 && vdp_h32(v)) {
-                    /* telas H32 (abertura/título/seleção) no 16:9: fora dos 256 px a arte
-                     * não existe -> o plano B é REFLETIDO na borda da tela (nuvens/céu
-                     * continuam). Planos A e sprites não mudam. */
+                    /* H32 screens (opening/title/selection) in 16:9: art outside the 256 px
+                     * does not exist -> Plan B is REFLECTED on the screen edge (clouds/sky
+                     * continue). Plans A and sprites do not change. */
                     int rel = bx - xoff;
                     if (rel < 0) rel = -rel - 1;
                     if (rel >= 256) rel = 511 - rel;
@@ -2593,13 +2591,13 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                     vyb = (int)v->vsram[(2 * col + 1) % VDP_VSRAM_WORDS];
                     bpy = by + vyb;
                 }
-                /* Widescreen + mundo conhecido: fora da tira do mundo (início/
-                 * fim da fase) a amostra do plano B é REFLETIDA na borda — o
-                 * plano é um anel de 512 px e, sem isso, a área extra mostraria
-                 * a outra ponta do mapa. O miolo de 320 px nunca é tocado
-                 * (a câmera do console não sai do mundo). A reflexão (período
-                 * 2*world) dá uma continuação visual do cenário; sem mundo
-                 * conhecido nada é alterado. */
+                /* Widescreen + known world: outside the world strip (start/
+                 * end of the level) the B-plan sample is REFLECTED at the edge — the
+                 * plan is a 512 px ring and, without this, the extra area would show
+                 * the other end of the map. The 320 px center is never touched
+                 * (the console camera never leaves the world). The reflection (period
+                 * 2*world) gives a visual continuation of the scene; without the
+                 * known world nothing is changed. */
                 if (xoff > 0 && v->world_w > 0) {
                     int period = 2 * v->world_w;
                     bpx %= period;
@@ -2617,18 +2615,18 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                                           &b_bg, &b_bpx, &b_bpy, &b_cell,
                                           xoff > 0 && v->world_w > 0 && !v->bg_rgba &&
                                           (bx < xoff || bx >= xoff + 320));
-                /* laterais do widescreen: o reflexo do plano B não pode trazer o que o
-                 * jogo escreveu por cima do mapa (caixa de diálogo) -> só a arte HD */
+                /* widescreen sides: the B-plane reflection cannot bring what the game wrote over the map (dialog box) -> only HD art */
                 if (xoff > 0 && (bx < xoff || bx >= xoff + 320) && !b_bg &&
                     (v->bg_planes & 2) && v->bg_rgba && v->bg_expect)
                     b_bg = 1;
-                /* Widescreen: o plano A é uma camada de TELA (HUD/letreiros)
-                 * desenhada pelo console para x = 0..319. Fora do quadro do
-                 * console ele NÃO existe: sem o corte, a amostra dava a
-                 * volta no plano (512 px) e trazia o preenchimento morto do
-                 * HUD (a "cunha" $A55E) para a área extra — barras pretas
-                 * no começo/fim da fase. Com o corte, a área extra mostra o
-                 * plano B (mundo) e o miolo de 320 px fica idêntico. */
+                /* Widescreen: Plan A is a SCREEN (HUD/signage) layer
+                 * drawn by the console for x = 0..319. Outside the console
+                 * frame it does NOT exist: without the crop, the sample
+                 * would wrap around the plane (512 px) and bring the dead
+                 * fill of the HUD (the "wedge" $A55E) into the extra area —
+                 * black bars at the beginning/end of the level. With the
+                 * crop, the extra area shows Plan B (world) and the 320 px
+                 * middle remains identical. */
                 if (xoff == 0 || (bx >= xoff && bx < xoff + (vdp_h32(v) ? 256 : 320)))
                     a_col = plane_pixel_color(v, abase, bx - xoff - hs,
                                               by + vya, pnx, pny, 1,
@@ -2636,14 +2634,14 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                                               &a_bg, &a_bpx, &a_bpy, &a_cell, 0);
             }
 
-            /* Sprites: a lista está em ordem de link (índice menor = maior
-             * prioridade), então o pixel "no topo" é o primeiro não transparente
-             * varrendo do INÍCIO — é ele (com o bit de prioridade dele) que
-             * entra na disputa contra os planos. */
-            int s_win = -1;                  /* entrada da SAT visível       */
+            /* Sprites: the list is in link order (lower index = higher
+             * priority), so the "top" pixel is the first non-transparent
+             * pixel scanning from the START — it is that one (with its priority
+             * bit) that enters the contest against the planes. */
+            int s_win = -1;                  /* visible SAT input           */
             for (int k = 0; k < n && !s_op; ++k) {
                 if (objtag && v->spr_hide[list[k]])
-                    continue;                    /* célula de objeto HD          */
+                    continue;                    /* HD object cell          */
                 const uint32_t e = st + (uint32_t)list[k] * 8u;
                 const uint16_t w1 = rd_word_le(v, e + 2);
                 const uint16_t attr = rd_word_le(v, e + 4);
@@ -2652,33 +2650,33 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 const int vsz = ((w1 >> 8) & 3) + 1;
                 const int W = hsz * 8, H = vsz * 8;
                 const int sx = (rd_word_le(v, e + 6) & 0x1FF) - 128;
-                int lx = bx - xoff - sx; if (lx < 0) lx += 512;    /* local, posição de TELA */
+                int lx = bx - xoff - sx; if (lx < 0) lx += 512;    /* local, screen position */
                 int ly = by - sy; if (ly < 0) ly += 512;
                 int flip = (int)((attr >> 11) & 3);
                 int pal = (int)((attr >> 13) & 3);
                 int px, py;
                 int op, hd_s = 0;
                 if (lx >= W || ly >= H) continue;
-                /* atributo de sprite: bit 15 = prioridade, bits 14-13 = linha de
-                 * paleta, bit 12 = flip vertical, bit 11 = flip horizontal,
-                 * bits 10-0 = índice do padrão. */
-                px = lx; py = ly;                                   /* pixel do padrão */
+                /* sprite attribute: bit 15 = priority, bits 14-13 = palette line,
+                 * bit 12 = vertical flip, bit 11 = horizontal flip,
+                 * bits 10-0 = pattern index. */
+                px = lx; py = ly;                                   /* pixel of the standard */
                 if (attr & 0x0800) px = W - 1 - px;                  /* flip X (bit 11) */
                 if (attr & 0x1000) py = H - 1 - py;                  /* flip Y (bit 12) */
-                /* células 8x8 em ordem "coluna primeiro": TL, BL, ..., TR, ... */
+                /* 8x8 cells in "column-first" order: TL, BL, ..., TR, ... */
                 s_col = sprite_pixel_color(v, (uint16_t)((attr & 0x7FF) + (px >> 3) * vsz + (py >> 3)),
                                            pal, flip, lx & 7, ly & 7, px & 7, py & 7,
                                            &op, &hd_s, &s_cell);
-                /* O sprite "no topo" é o primeiro opaco no pixel base — pelo
-                 * VDP ou pela amostra nearest da textura HD (mesmo critério de
-                 * antes). A cor/opacidade de cada SUBPIXEL sai do
-                 * `hd_cell_sample` no laço de saída. */
+                /* The "on top" sprite is the first opaque one in the base pixel — by
+                 * the VDP or by the nearest texture HD sample (same criterion as
+                 * before). The color/opacity of each SUBPIXEL comes from
+                 * `hd_cell_sample` in the output loop. */
                 if (!op && !hd_s) continue;                          /* transparente */
                 s_op = 1;
-                /* A textura HD é um recorte RGBA completo. Quando ela existe,
-                 * seu alfa também decide os vazios: deixar o pixel do VDP por
-                 * baixo fazia o contorno marrom/vermelho do sprite 16-bit
-                 * vazar como uma aura quadriculada atrás do personagem. */
+                /* The HD texture is a complete RGBA cutout. When it exists,
+                 * its alpha also decides the voids: leaving the VDP pixel
+                 * underneath would make the brown/red outline of the 16-bit
+                 * sprite leak as a grid-like aura behind the character. */
                 s_vdp_op = s_cell.tex ? 0 : op;
                 s_prio = (attr >> 15) & 1;
                 s_win = list[k];
@@ -2689,10 +2687,9 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 v->tag_spr[ti] = (int8_t)(s_op ? s_win : -1);
             }
 
-            /* Fumaça: as camadas estão em resolução BASE, então todo o bloco
-             * `scale` x `scale` deste pixel base compartilha a MESMA amostra —
-             * ler uma vez por pixel base (e não por pixel de saída) tirava o
-             * gargalo do blend em 4x/6x sem mudar nenhum pixel. */
+            /* Smoke: layers are in BASE resolution, so every `scale` x `scale` block of this base pixel shares the SAME sample —
+             * reading once per base pixel (and not per output pixel) removes the
+             * bottleneck of the 4x/6x blend without changing any pixel. */
             uint32_t sm_back = 0, sm_mid = 0, sm_front = 0;
             int sm_back_on = 0, sm_mid_on = 0, sm_front_on = 0;
             if (smoke_on) {
@@ -2707,11 +2704,11 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                                                    bx, by, &sm_front);
             }
 
-            /* Pixel de SAÍDA: o fundo HD e as texturas HD (tiles/atlas/sprites)
-             * são amostrados no subpixel — box average quando o fator passa da
-             * escala — e a prioridade é resolvida com a opacidade efetiva de
-             * cada camada. Sem pacote HD (`tex == NULL`) nada disto muda o
-             * resultado: paridade byte a byte com o render do console. */
+            /* Output pixel: the HD background and HD textures (tiles/atlas/sprites)
+             * are sampled at subpixel — box average when the factor exceeds the
+             * scale — and priority is resolved with the effective opacity of
+             * each layer. Without HD pack (`tex == NULL`) none of this changes the
+             * result: byte-for-byte parity with the console render. */
             const int uniform = !a_bg && !b_bg &&
                 !hd_cell_varies(v, &a_cell, S) &&
                 !hd_cell_varies(v, &b_cell, S) &&
@@ -2733,8 +2730,8 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                         row[x] = block_color;
                         continue;
                     }
-                    /* Override HD da célula: aplica antes do fundo (o fundo,
-                     * quando existe, vence — é o comportamento antigo). */
+                    /* Override HD of the cell: apply before the background (the background,
+                     * when present, wins — this is the old behavior). */
                     if (a_cell.tex && hd_cell_sample(v, &a_cell, rx, ry, S, &c)) {
                         ac = c; ao = 1; hd_hit = 1;
                     }
@@ -2750,13 +2747,13 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                     if (s_cell.tex && hd_cell_sample(v, &s_cell, rx, ry, S, &c)) {
                         sc = c; so = 1; hd_hit = 1;
                     }
-                    /* Compõe do fundo para a frente. O VDP original só tem
-                     * pixels opacos, mas os PNGs remasterizados trazem uma
-                     * faixa de alfa parcial para anti-alias. Antes qualquer
-                     * alfa != 0 apagava o cenário por completo, deixando
-                     * retângulos escuros nos limites dos tiles. A ordem é a
-                     * mesma do código efetivo do hardware: B, A (vence os
-                     * empates), sprite prio 0, B/A prio 1 e sprite prio 1. */
+                    /* Composes from back to front. The original VDP only has
+                     * opaque pixels, but the remastered PNGs bring a
+                     * partial alpha band for anti-aliasing. Before any
+                     * alpha != 0 would erase the scene completely, leaving
+                     * dark rectangles at the tile boundaries. The order is
+                     * the same as the effective hardware code: B, A (wins
+                     * ties), sprite prio 0, B/A prio 1 and sprite prio 1. */
                     c = sky_col ? hd_stage1_sky_sample(v, bx - xoff, by)
                                 : backdrop;
                     if (bo && !b_prio) c = rgba_over(bc, c);
@@ -2766,18 +2763,18 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                     if (ao &&  a_prio) c = rgba_over(ac, c);
                     if (so &&  s_prio) c = rgba_over(sc, c);
 
-                    /* A fumaça continua usando o vencedor frontal para saber
-                     * se deve ficar atrás ou na frente do sprite. */
+                    /* Smoke continues using the winning front layer to determine
+                     * whether to stay behind or in front of the sprite. */
                     if (bo) { best_code = b_prio ? 2 : 0; best = 1; }
                     if (ao) { int p = a_prio ? 2 : 0;
                               if (p >= best_code) { best_code = p; best = 0; } }
                     if (so) { int p = s_prio ? 3 : 1;
                               if (p > best_code) { best_code = p; best = 2; } }
-                    /* fumaça (mod): poeira/magia por cima dos planos e ATRÁS
-                     * dos sprites (camada do meio); neblina atrás (só onde o
-                     * VDP caiu no backdrop) ou na frente de tudo. Sem o
-                     * sistema (ou com modo 0) nenhum pixel muda. As amostras
-                     * são as do pixel base (valem para todo o bloco). */
+                    /* smoke (mod): dust/magic above the planes and BEHIND
+                     * sprites (middle layer); fog behind (only where the
+                     * VDP fell on the backdrop) or in front of everything. Without
+                     * the system (or with mode 0) no pixel changes. The samples
+                     * are from the base pixel (apply to the whole block). */
                     if (smoke_on) {
                         if (best == 2) {
                             if (sm_front_on)
@@ -2796,7 +2793,7 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 }
             }
 
-            /* instrumentação opcional: célula da tela onde o pacote HD atuou */
+            /* optional instrumentation: screen cell where the HD packet acted */
             if (hd_hit && v->hd_cell_mask)
                 v->hd_cell_mask[(by >> 3) * v->hd_cell_stride + (bx >> 3)] = 1;
         }

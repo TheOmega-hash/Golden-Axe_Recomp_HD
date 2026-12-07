@@ -1,20 +1,20 @@
-/* ga_font.h — fonte bitmap mínima embutida (8x8, ASCII 32..95).
+/* ga_font.h — minimal embedded bitmap font (8x8, ASCII 32..95).
  *
- * O port não tem fonte de texto no host (a fonte do jogo está na ROM/VRAM e só
- * existe em tempo de execução), então o menu de vídeo usa esta tabela fixa:
- * cada glifo são 8 bytes, 1 bit por pixel, bit 7 = pixel mais à esquerda.
+ * The port has no text font on the host (the game font is in ROM/VRAM and only
+ * exists at runtime), so the video menu uses this fixed table:
+ * each glyph is 8 bytes, 1 bit per pixel, bit 7 = leftmost pixel.
  *
- * Letras minúsculas caem nas maiúsculas e qualquer outro código vira '?'.
- * Header-only para não mexer no comando de compilação do host. */
+ * Lowercase letters fall into uppercase and any other code becomes '?'.
+ * Header-only to avoid messing with the host's compile command. */
 #ifndef GA_FONT_H
 #define GA_FONT_H
 
 #include <stdint.h>
 #include <string.h>
 
-/* ASCII 32..95: espaço, pontuação, dígitos e A..Z. */
+/* ASCII 32..95: space, punctuation, digits and A..Z. */
 static const uint8_t ga_font8[64][8] = {
-    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, /* 32 espaço   */
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, /* 32 spaces   */
     { 0x10, 0x10, 0x10, 0x10, 0x10, 0x00, 0x10, 0x00 }, /* 33 !        */
     { 0x28, 0x28, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00 }, /* 34 "        */
     { 0x28, 0x28, 0x7C, 0x28, 0x7C, 0x28, 0x28, 0x00 }, /* 35 #        */
@@ -80,7 +80,7 @@ static const uint8_t ga_font8[64][8] = {
     { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7C, 0x00 }, /* 95 _        */
 };
 
-/* Glifo de um caractere (minúsculas -> maiúsculas; fora da faixa -> '?'). */
+/* Glyph for a character (lowercase -> uppercase; outside range -> '?'). */
 static inline const uint8_t *ga_font_glyph(int c)
 {
     if (c >= 'a' && c <= 'z')
@@ -92,8 +92,8 @@ static inline const uint8_t *ga_font_glyph(int c)
 
 static inline int ga_font_text_w(const char *s) { return (int)strlen(s) * 8; }
 
-/* Desenha texto com o canto superior esquerdo em (x,y); pixels ligados viram
- * `color` (0xAARRGGBB). Fora do framebuffer é recortado. */
+/* Draws text with the top-left corner at (x,y); connected pixels become
+ * `color` (0xAARRGGBB). Outside the framebuffer is clipped. */
 static inline void ga_font_draw(uint32_t *fb, int w, int h, int x, int y,
                                 const char *s, uint32_t color)
 {
@@ -117,8 +117,7 @@ static inline void ga_font_draw(uint32_t *fb, int w, int h, int x, int y,
     }
 }
 
-/* Igual, mas cada pixel do glifo vira um bloco `scale`x`scale` (o framebuffer
- * do render pode estar em 4x/6x; o overlay acompanha). */
+/* Same, but each glyph pixel becomes a `scale`x`scale` block (the render framebuffer may be at 4x/6x; the overlay follows). */
 static inline void ga_font_draw_scaled(uint32_t *fb, int w, int h, int x, int y,
                                        const char *s, uint32_t color, int scale)
 {

@@ -1,7 +1,7 @@
-/* ga_touch.h — controle na tela (toque) e controle físico (SDL GameController)
- * para o jogo: direcional à esquerda, A B C à direita, START no alto.
- * Os botões saem no formato do controle 1 da máquina (bits ativos-baixo:
- * 0x01 cima, 0x02 baixo, 0x04 esquerda, 0x08 direita, 0x10 B, 0x20 C,
+/* ga_touch.h — screen control (touch) and physical control (SDL GameController)
+ * for the game: directional left, A B C right, START top.
+ * Buttons appear in the format of machine controller 1 (active-low bits:
+ * 0x01 up, 0x02 down, 0x04 left, 0x08 right, 0x10 B, 0x20 C,
  * 0x40 A, 0x80 Start). */
 #ifndef GA_TOUCH_H
 #define GA_TOUCH_H
@@ -11,10 +11,10 @@
 void    ga_pad_init(void);
 void    ga_pad_event(const SDL_Event *e);
 uint8_t ga_pad_buttons(void);                 /* 0xFF = nada apertado */
-/* desenha o controle de toque por cima do quadro (no renderer, em pixels) */
+/* draws the touch controller over the frame (on renderer, in pixels) */
 void    ga_pad_draw(SDL_Renderer *r, int hd_on, int heroi);
 int     ga_pad_take_hd_toggle(void);
-/* 1 = mostrar o controle de toque (Android sem controle físico, ou tocou) */
+/* 1 = show touch controller (Android without physical controller, or touched) */
 int     ga_pad_visible(void);
 
 #endif

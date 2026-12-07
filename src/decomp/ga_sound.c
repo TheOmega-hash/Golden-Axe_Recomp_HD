@@ -3,11 +3,11 @@
 
 #include <string.h>
 
-/* ---- log de oráculo (mesmo formato do gadump) ------------------------ */
+/* ---- oracle log (same format as gadump) ------------------------ */
 
-/* Registro de 8 bytes: frame u32 LE, porta, registrador, dado, reservado.
- * Porta 0..3 = $4000..$4003 do Z80 (YM); 4 = PSG ($7F11). O frame é 0-based:
- * o quadro N é o N-ésimo `ga_sound_frame` (o emulador conta igual). */
+/* 8-byte register: frame u32 LE, port, register, data, reserved.
+ * Ports 0..3 = $4000..$4003 of Z80 (YM); 4 = PSG ($7F11). The frame is 0-based:
+ * frame N is the N-th `ga_sound_frame` (the emulator counts the same). */
 static void snd_log_write(GaSound *s, u8 port, u8 reg, u8 data) {
     u8 rec[8];
     u32 f;
@@ -27,7 +27,7 @@ static void snd_log_write(GaSound *s, u8 port, u8 reg, u8 data) {
     s->ym_log_writes++;
 }
 
-/* ---- mapa de memória do Z80 ------------------------------------------ */
+/* ---- Z80 memory map ------------------------------------------ */
 
 static uint8_t snd_read(void *user, uint16_t addr) {
     GaSound *s = (GaSound *)user;
@@ -42,7 +42,7 @@ static uint8_t snd_read(void *user, uint16_t addr) {
     if (addr == 0x4000 || addr == 0x4001)
         return 0x00;                       /* status do YM: nunca ocupado */
     if (addr >= 0x8000) {
-        /* janela de banco: lê o barramento do 68K (a música vive na ROM) */
+        /* bank window: reads the 68K bus (the music lives in ROM) */
         u32 m68k = (s->z80_bank << 15) | (u32)(addr & 0x7FFF);
         u8 v = ga_read8(s->m, m68k);
         u32 slot = s->hi_n & 255u;
@@ -55,7 +55,7 @@ static uint8_t snd_read(void *user, uint16_t addr) {
     }
     if (addr >= 0x7F00) {
         s->rd_io++;
-        return 0xFF;                       /* PSG/VDP não têm leitura útil */
+        return 0xFF;                       /* PSG/VDP do not have useful read */
     }
     return 0xFF;
 }
@@ -73,7 +73,7 @@ static void snd_write(void *user, uint16_t addr, uint8_t val) {
         return;
     }
     if (addr == 0x6000 || addr == 0x6001) {
-        /* registro de banco: o bit 0 de cada escrita entra pelo topo (9 bits) */
+        /* bank register: bit 0 of each write enters from the top (9 bits) */
         s->wr_6000++;
         s->z80_bank = (s->z80_bank >> 1) | ((u32)(val & 1) << 8);
         return;
@@ -104,7 +104,7 @@ static void snd_write(void *user, uint16_t addr, uint8_t val) {
         return;
     }
     if (addr == 0x7F11) {
-        /* log circular das últimas escritas do PSG (diagnóstico) */
+        /* circular log of the last PSG writes (diagnosis) */
         u32 slot = s->psg_log_n & 31u;
         s->psg_log_val[slot] = val;
         s->psg_log_pc[slot] = s->z80.pc;
@@ -173,8 +173,7 @@ void ga_sound_log_close(GaSound *s) {
     fclose(s->ym_log_file);
     s->ym_log_file = NULL;
     printf("[som] log de oráculo: %llu escritas\n", s->ym_log_writes);
-    /* Histograma dos PCs das últimas 512 escritas (diagnóstico: mostra onde o
-     * driver passa o tempo quando o fluxo diverge do oráculo). */
+    /* Histogram of PCs from the last 512 writes (diagnosis: shows where the driver spends time when the flow diverges from the oracle). */
     {
         u16 pcs[64];
         u32 cnt[64];
@@ -259,7 +258,7 @@ void ga_sound_frame(GaSound *s) {
     if (!s->enabled)
         return;
     if (s->driver_loads != s->m->z80_driver_loads) {
-        /* o $3332 recarregou o driver: o Z80 recomeça do zero */
+        /* o $3332 reloaded the driver: the Z80 starts from scratch */
         s->driver_loads = s->m->z80_driver_loads;
         ga_sound_core_reset(s);
     }
@@ -280,9 +279,10 @@ void ga_sound_frame(GaSound *s) {
         sn76489_render(&s->psg, psg, n);
         for (unsigned i = 0; i < n; i++) {
             int v = ym[i] + psg[i];
-            /* Limitador suave nos picos (o FM simplificado com 6 canais chega
-             * perto do fundo de escala): acima de ±24576 comprime 3:1 em vez
-             * de cortar seco — mantém a música alta sem distorção audível. */
+            /* Soft limiter on peaks (the simplified FM with 6 channels gets
+             * close to the top of the scale): above ±24576 it compresses 3:1
+             * instead of cutting hard — keeps the music high without audible
+             * distortion. */
             if (v > 24576)
                 v = 24576 + (v - 24576) / 3;
             else if (v < -24576)

@@ -1,12 +1,6 @@
-/* ga_modes.c — telas (modos da tabela $BB8) que faltavam no port: fim de
- * jogo, placar, final e THE DUEL. Cada linha cita o endereço da ROM original
- * (cartucho CRC32 E8182B90) e cada tela é conferida quadro a quadro contra a
- * ROM pelo oráculo de tela (tools/oracle_modo.py + src/tools/modo_paridade.c).
+/* ga_modes.c — screens (modes from the $BB8 table) that were missing in the port: game over, score, ending, and THE DUEL. Each line cites the original ROM address (cartridge CRC32 E8182B90) and each screen is verified frame by frame against the ROM by the screen oracle (tools/oracle_modo.py + src/tools/modo_paridade.c).
  *
- * Padrão de todos os modos: `bset #7,$C172 / beq <init>` — a 1ª chamada depois
- * do pedido ($C170 -> $C172 grava o modo SEM o bit 7) monta a tela; as
- * seguintes rodam o quadro. Por isso nada de flags próprias do port: o estado
- * vive na RAM, como no console.
+ * Pattern for all modes: `bset #7,$C172 / beq <init>` — the first call after the request ($C170 -> $C172 writes the mode WITHOUT bit 7) sets up the screen; the following ones run the frame. That's why there are no port-specific flags: the state lives in RAM, just like on the console.
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
@@ -21,8 +15,8 @@ static void modes_sprites_clear(GaMachine *m) {
     ga_vdp_fill(m, 0x68000002u, 0x140, 0);        /* $2B34..$2B3E bra $2B64 */
 }
 
-/* $2E60: Nemesis em `pos` para o endereço corrente do VDP (o chamador já
- * emitiu o comando); grava também a tabela de códigos em $C900 ($2F1C). */
+/* $2E60: Nemesis in `pos` for the current VDP address (the caller already
+ * issued the command); also writes the code table in $C900 ($2F1C). */
 static void modes_nemesis_vdp(GaMachine *m, u32 pos) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -34,8 +28,8 @@ static void modes_nemesis_vdp(GaMachine *m, u32 pos) {
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $2BD4: mapa RLE ($3120, base d0) para $FF2000 e cópia de (d6+1) x (d5+1)
- * palavras para a VRAM a partir do comando d7 ($2BE6). */
+/* $2BD4: RLE map ($3120, base d0) to $FF2000 and copy of (d6+1) x (d5+1)
+ * words to VRAM starting from command d7 ($2BE6). */
 static void modes_rle_to_plane(GaMachine *m, u32 src, u16 d0, u32 d7, u16 d5,
                                u16 d6) {
     u32 pos = src;
@@ -44,11 +38,11 @@ static void modes_rle_to_plane(GaMachine *m, u32 src, u16 d0, u32 d7, u16 d5,
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 16 (índice $40, entrada $BF8 -> $51C6): GAME OVER              */
+/* Mode 16 (index $40, input $BF8 -> $51C6): GAME OVER              */
 /* ------------------------------------------------------------------ */
-/* Pedido pelo $219A quando o último jogador fica sem continue. A tabela $BB8
- * tem 17 entradas (a 17ª, $BF8, fica logo depois das 16 do índice). Mostra
- * "GAME OVER" por $12C quadros piscando a paleta e pede o modo 8 ($5A94). */
+/* Requested by $219A when the last player runs out of continues. The $BB8 table
+ * has 17 entries (the 17th, $BF8, is placed right after the 16 index entries). Shows
+ * "GAME OVER" for $12C frames, flashing the palette, and requests mode 8 ($5A94). */
 void ga_mode_game_over(GaMachine *m) {
     ga_wait_vblank(m);                            /* $51C6 bsr $CBC */
     if (!(m->ram[0xC172] & 0x80)) {               /* $51CA bset #7,$C172 / beq $5214 */

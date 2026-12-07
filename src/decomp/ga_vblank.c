@@ -1,18 +1,18 @@
-/* ga_vblank.c — ISR de VBlank do Golden Axe ($C0C).
+/* ga_vblank.c — VBlank ISR for Golden Axe ($C0C).
  *
- * Translitera o que o boot e o letreiro observam:
- *   $C0C  movem salva registradores; $C2AE += 4 (& $2FFFF)
- *   $C1C  bsr $359E (transferência pendente de $C1B2 — não transliterada)
- *   $C20  bsr $2DB8: se $C17C bit0, sobe 64 palavras de $C080 para a CRAM
- *   $C24  bsr $3282: leitura do joypad (stub)
- *   $C28  se $C183 bit0, DMA da sombra de sprites ($CB00 -> VRAM $A800)
- *   $C4A  jsr $8774 (gancho de animação do jogo — não transliterado)
- *   $C50  se $C183 bit1 e modo com bit15 ligado em $C172, despacha $C78
+ * Translates what the boot and splash screen observe:
+ *   $C0C  saves registers; $C2AE += 4 (& $2FFFF)
+ *   $C1C  bsr $359E (pending transfer from $C1B2 — not translated)
+ *   $C20  bsr $2DB8: if $C17C bit0, uploads 64 words from $C080 to CRAM
+ *   $C24  bsr $3282: joypad read (stub)
+ *   $C28  if $C183 bit0, DMA of sprite shadow ($CB00 -> VRAM $A800)
+ *   $C4A  jsr $8774 (game animation hook — not translated)
+ *   $C50  if $C183 bit1 and bit15 mode enabled in $C172, dispatches $C78
  *   $C6E  clr.b $C183
  */
 #include "ga_boot.h"
 
-/* Tabela $C78: desvios de 4 bytes por modo (o índice é ($C172 & $FC) >> 2). */
+/* Table $C78: 4-byte offsets per mode (index is ($C172 & $FC) >> 2). */
 static const u32 k_vblank_addrs[17] = {
     0x000CCC, 0x003FEE, 0x0044A4, 0x0013CC, 0x001980, 0x005378, 0x00576E,
     0x00289A, 0x005F0E, 0x004698, 0x00469C, 0x00469C, 0x00664E, 0x004F9E,
@@ -21,13 +21,13 @@ static const u32 k_vblank_addrs[17] = {
 };
 
 void ga_vblank_isr(GaMachine *m) {
-    /* $C10: contador de quadro em $C2AE */
+    /* $C10: frame counter in $C2AE */
     ga_write32(m, 0xFFC2AE, (ga_read32(m, 0xFFC2AE) + 4) & 0x2FFFF);
 
-    /* $C1C: transferência pendente do "wipe" de tela ($359E) */
+    /* $C1C: pending transfer of screen "wipe" ($359E) */
     ga_wipe_step(m);
 
-    /* $C20 / $2DB8: paleta — 64 palavras de $C080 para a CRAM (0..63) */
+    /* $C20 / $2DB8: palette — 64 words from $C080 to CRAM (0..63) */
     if (m->ram[0xC17C] & 0x01) {
         m->ram[0xC17C] &= (u8)~0x01;
         ga_vdp_dma_burst(m, 0x94009340, 0x96E09540, 0x977F, 0xC0000080,
@@ -37,17 +37,17 @@ void ga_vblank_isr(GaMachine *m) {
     /* $C24 / $3282: joypad -> $C176/$C177 (P1) e $C178/$C179 (P2) */
     ga_joypad_read(m);
 
-    /* $C28: 320 palavras de $CB00 para a VRAM $A800 (tabela de sprites) */
+    /* $C28: 320 words from $CB00 to VRAM $A800 (sprite table) */
     if (m->ram[0xC183] & 0x01)
         ga_vdp_dma_burst(m, 0x94019340, 0x96E59580, 0x977F, 0x68000082,
                          &m->ram[0xCB00]);
 
-    /* $C4A: streamer de animação do jogo ($8774) — jogadores e inimigos */
+    /* $C4A: game animation streamer ($8774) — players and enemies */
     ga_vblank_anim_upload(m);
 
-    /* $C50: VBlank do modo ($C78) quando $C183 bit1 e $C172 bit15 estao
-     * ligados. O indice e ($C172 & $FC) >> 2; a entrada 1 (modo 1, titulo) e
-     * $3FEE, que escreve $C218/$C21C na VSRAM e $C21A no hscroll[0]. */
+    /* $C50: VBlank for mode ($C78) when $C183 bit1 and $C172 bit15 are
+     * enabled. The index is ($C172 & $FC) >> 2; entry 1 (mode 1, title) is
+     * $3FEE, which writes $C218/$C21C to VSRAM and $C21A to hscroll[0]. */
     if (m->ram[0xC183] & 0x02) {
         u16 mode = ga_read16(m, 0xFFC172);
         if (mode & 0x8000) {

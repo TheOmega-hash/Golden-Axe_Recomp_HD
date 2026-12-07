@@ -1,5 +1,4 @@
-/* ga_android.h — preparo no Android: copia os assets do APK para o
- * armazenamento do app (1a abertura) e entra nessa pasta. */
+/* ga_android.h — prepare on Android: copy the APK assets to the app's storage (1st opening) and enter that folder. */
 #ifndef GA_ANDROID_H
 #define GA_ANDROID_H
 #ifdef __ANDROID__

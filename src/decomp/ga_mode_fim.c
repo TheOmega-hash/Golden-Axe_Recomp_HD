@@ -1,31 +1,31 @@
-/* ga_mode_fim.c — modos 9..12 ($4528/$462C/$46C2/$63EC): fim de jogo e sequência final
- * Cada linha cita o endereço da ROM original (cartucho CRC32 E8182B90) e a
- * tela é conferida quadro a quadro contra a ROM pelo oráculo de tela
- * (tools/oracle_modo.py + src/tools/modo_paridade.c). Ver ga_modes.c para o
- * padrão (`bset #7,$C172 / beq <init>`) e os auxiliares.
+/* ga_mode_fim.c — modes 9..12 ($4528/$462C/$46C2/$63EC): game over and final sequence
+ * Each line cites the address of the original ROM (cartridge CRC32 E8182B90) and the
+ * screen is checked frame by frame against the ROM by the screen oracle
+ * (tools/oracle_modo.py + src/tools/modo_paridade.c). See ga_modes.c for the
+ * pattern (`bset #7,$C172 / beq <init>`) and the helpers.
  *
- * Como o jogo chega aqui (medido na ROM):
- *   - modo 9 ($24): $2598, ramo do $23DA quando a fase termina ($C2A2 bit4)
- *     na ÚLTIMA cena ($FE2D == 7). Monta a cena $24 (o castelo), os 4 reféns
- *     (tipo $9F, que é só `rts` na tabela $B76C) e os jogadores no estado $74
- *     ($81E2, a caminhada do final). O estado $74 mostra o letreiro $14 e liga
- *     o $C104 bit4; o modo 9 então pede o MAPA (modo 6, $18) com $FE2C = 0.
- *   - modo 11 ($2C): o mapa ($5626) com $FE2C == 0 pede o $2C (e soma
- *     $FE76/$FE7A) no lugar do $0C — é o único caminho até o modo 11.
- *   - modo 12 ($30): pedido pelo próprio modo 11 ($4730) depois da última
- *     página do roteiro $C320 ($4C).
- *   - modo 10 ($28): $25D8, mesmo ramo do $23DA, fora da cena 7 e com o
- *     $C104 bit2 (BEGINNER). Vai para o placar (modo 8).
+ * How the game gets here (measured in ROM):
+ *   - mode 9 ($24): $2598, branch from $23DA when the level ends ($C2A2 bit4)
+ *     in the LAST scene ($FE2D == 7). Sets up scene $24 (the castle), the 4 hostages
+ *     (type $9F, which is just `rts` in table $B76C) and the players in state $74
+ *     ($81E2, the final walk). State $74 shows the sign $14 and sets
+ *     the $C104 bit4; mode 9 then requests the MAP (mode 6, $18) with $FE2C = 0.
+ *   - mode 11 ($2C): the map ($5626) with $FE2C == 0 requests the $2C (and sums
+ *     $FE76/$FE7A) in place of the $0C — it is the only path to mode 11.
+ *   - mode 12 ($30): requested by mode 11 itself ($4730) after the last
+ *     page of the script $C320 ($4C).
+ *   - mode 10 ($28): $25D8, same branch from $23DA, outside scene 7 and with the
+ *     $C104 bit2 (BEGINNER). Goes to the scoreboard (mode 8).
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
 /* ------------------------------------------------------------------ */
-/* Auxiliares (cópias fiéis de rotinas `static` de outros arquivos)    */
+/* Helpers (faithful copies of `static` routines from other files)    */
 /* ------------------------------------------------------------------ */
 
-/* $2B1E: limpa os objetos ($B43C), zera a sombra da SAT ($CB00, $140 words)
- * e a SAT na VRAM ($A800, $140 bytes via $2B64). Cópia de ga_modes.c. */
+/* $2B1E: clears objects ($B43C), zeroes the SAT shadow ($CB00, $140 words)
+ * and the SAT in VRAM ($A800, $140 bytes via $2B64). Copy from ga_modes.c. */
 static void fim_sprites_clear(GaMachine *m) {
     u32 i;
     ga_objects_clear(m);                          /* $2B1E jsr $B43C */
@@ -34,8 +34,8 @@ static void fim_sprites_clear(GaMachine *m) {
     ga_vdp_fill(m, 0x68000002u, 0x140, 0);        /* $2B34..$2B3E bra $2B64 */
 }
 
-/* $2E60: Nemesis em `pos` para o endereço corrente do VDP (o chamador já
- * emitiu o comando); grava também a tabela de códigos em $C900 ($2F1C). */
+/* $2E60: Nemesis in `pos` for the current VDP address (the caller already
+ * issued the command); also writes the code table in $C900 ($2F1C). */
 static void fim_nemesis_vdp(GaMachine *m, u32 pos) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -47,7 +47,7 @@ static void fim_nemesis_vdp(GaMachine *m, u32 pos) {
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $2E72: Nemesis para a RAM (a4 = dst, auto-incremento). Cópia do
+/* $2E72: Nemesis to RAM (a4 = dst, auto-increment). Copy of
  * ga_stage_nemesis_to_ram (ga_stage.c). */
 static void fim_nemesis_ram(GaMachine *m, u32 pos, u32 dst) {
     static u8 buf[0x10000];
@@ -60,7 +60,7 @@ static void fim_nemesis_ram(GaMachine *m, u32 pos, u32 dst) {
         ga_write8(m, dst + i, buf[i]);
 }
 
-/* $2D90: como o $2D8A, mas SEM o `bset #0,$C17C` (não pede a paleta). */
+/* $2D90: like $2D8A, but WITHOUT the `bset #0,$C17C` (does not request the palette). */
 static void fim_queue_ram_nobset(GaMachine *m, u32 pos) {
     u32 off = m->rom[pos++];                      /* $2D94 move.b (a6)+,d0 */
     u16 n = m->rom[pos++];                        /* $2D9C move.b (a6)+,d0 */
@@ -74,12 +74,12 @@ static void fim_queue_ram_nobset(GaMachine *m, u32 pos) {
     }
 }
 
-/* $2D8A: paleta da ROM para $C000+off e pede o upload ($C17C bit0). */
+/* $2D8A: ROM palette to $C000+off and requests the upload ($C17C bit0). */
 static void fim_queue_ram(GaMachine *m, u32 pos) {
     ga_queue_ram(m, &pos);
 }
 
-/* $8628: a1 = ($E(a0), d0.w), com o deslocamento +$7C quando $44 bit0. */
+/* $8628: a1 = ($E(a0), d0.w), with offset +$7C when $44 bit0. */
 static u32 fim_anim_entry(GaMachine *m, u32 a0, u16 d0) {
     u32 a1 = ga_read32(m, a0 + 0x0E);             /* $8628 */
     if (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01)      /* $862C */
@@ -87,7 +87,7 @@ static u32 fim_anim_entry(GaMachine *m, u32 a0, u16 d0) {
     return ga_read32(m, a1 + (u32)(s32)(s16)d0);  /* $8638 movea.l (a1,d0.w),a1 */
 }
 
-/* $85C4..$85FC: avança o quadro da animação (a1 = entrada). */
+/* $85C4..$85FC: advances the animation frame (a1 = input). */
 static void fim_anim_tick(GaMachine *m, u32 a0, u32 a1) {
     u8 f;
     m->ram[(a0 + 0x16) & 0xFFFF]--;               /* $85C6 subq.b #1,$16 */
@@ -105,19 +105,19 @@ static void fim_anim_tick(GaMachine *m, u32 a0, u32 a1) {
     ga_write32(m, a0 + 0x0A, a1);                             /* $85F8 */
 }
 
-/* $85BE: avança a animação d0. */
+/* $85BE: advances animation d0. */
 static void fim_anim_advance(GaMachine *m, u32 a0, u16 d0) {
     fim_anim_tick(m, a0, fim_anim_entry(m, a0, d0));
 }
 
-/* $85B4: zera o quadro ($14 = 0, $16 = 1) e cai no $85BE. */
+/* $85B4: zeroes the frame ($14 = 0, $16 = 1) and falls through to $85BE. */
 static void fim_anim_init(GaMachine *m, u32 a0, u16 d0) {
     m->ram[(a0 + 0x14) & 0xFFFF] = 0;             /* $85B4 */
     m->ram[(a0 + 0x16) & 0xFFFF] = 1;             /* $85B8 */
     fim_anim_advance(m, a0, d0);
 }
 
-/* $8642: posiciona a animação d0 no quadro atual ($14). */
+/* $8642: positions animation d0 on the current frame ($14). */
 static void fim_anim_set_frame(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
     u8 f;
@@ -132,21 +132,21 @@ static void fim_anim_set_frame(GaMachine *m, u32 a0, u16 d0) {
     ga_write32(m, a0 + 0x0A, a1);                 /* $8668 */
 }
 
-/* $863E: reinicia a animação d0 ($14 = 0 e $8642). */
+/* $863E: restarts animation d0 ($14 = 0 and $8642). */
 static void fim_anim_reset(GaMachine *m, u32 a0, u16 d0) {
     m->ram[(a0 + 0x14) & 0xFFFF] = 0;             /* $863E */
     fim_anim_set_frame(m, a0, d0);
 }
 
 /* ------------------------------------------------------------------ */
-/* $13E0/$104E: carregador de cena (cópia fiel)                        */
+/* $13E0/$104E: scene loader (faithful copy)                        */
 /* ------------------------------------------------------------------ */
-/* O ga_scene_load_d0/ga_rle_map de ga_stage.c escrevem ZEROS no resto de
- * cada linha do mapa (128 - largura colunas); a ROM só avança o a1
- * (`adda.l d6,a1`, $1078/$10AA/$10BC). No modo 3 isso não aparece porque o
- * $129A limpa $FF4000..$FF5FFF antes, mas o modo 9 carrega a cena $24 POR
- * CIMA do mapa da fase anterior (largura $1A): as colunas $1A..$7F guardam o
- * mapa velho e o $FC8 as lê. Por isso a cópia aqui. */
+/* The ga_scene_load_d0/ga_rle_map of ga_stage.c write ZEROS to the rest of
+ * each map line (128 - column width); the ROM only advances a1
+ * (`adda.l d6,a1`, $1078/$10AA/$10BC). In mode 3 this does not appear because the
+ * $129A clears $FF4000..$FF5FFF before, but mode 9 loads scene $24 OVER
+ * the previous level map (width $1A): columns $1A..$7F hold the old map and
+ * the $FC8 reads them. Hence the copy here. */
 typedef struct FimRle {
     GaMachine *m;
     u32 a1, a2, d6;
@@ -162,7 +162,7 @@ static void fim_rle_adv(FimRle *r) {
     }
 }
 
-/* $106A: um código de controle (d4 = byte - 1, palavra). */
+/* $106A: a control code (d4 = byte - 1, word). */
 static void fim_rle_op(FimRle *r, u32 d4) {
     GaMachine *m = r->m;
     if (!(d4 & 0x80)) {                           /* $106A bclr #7,d4 / bne $1082 */
@@ -208,7 +208,7 @@ static void fim_rle_op(FimRle *r, u32 d4) {
     }
 }
 
-/* $104E: mapa RLE (a2 = fonte na ROM) para a1 (RAM), largura $C202. */
+/* $104E: RLE map (a2 = source in ROM) to a1 (RAM), width $C202. */
 static void fim_rle_map(GaMachine *m, u32 a2, u32 a1) {
     FimRle r;
     u16 w = ga_read16(m, 0xFFC202);               /* $1054 move.w $C202,d5 */
@@ -227,7 +227,7 @@ static void fim_rle_map(GaMachine *m, u32 a2, u32 a1) {
     }
 }
 
-/* $13E0: carrega a cena pelo deslocamento d0 (= cena*4) da tabela $148E. */
+/* $13E0: loads the scene by offset d0 (= scene*4) from table $148E. */
 static void fim_scene_load_d0(GaMachine *m, u32 d0) {
     u32 a5 = ga_read32(m, 0x148Eu + d0);          /* $13E0/$13E6 */
     for (;;) {                                    /* $13EA: paletas ($2D8A) */
@@ -289,10 +289,10 @@ static void fim_scene_load_d0(GaMachine *m, u32 d0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 9 ($4528): o castelo depois do último chefe                    */
+/* Mode 9 ($4528): the castle after the last boss                    */
 /* ------------------------------------------------------------------ */
 
-/* $47AC: os 4 reféns ($18, $1C, $20 e o quadro +$A). */
+/* $47AC: the 4 hostages ($18, $1C, $20 and the frame +$A). */
 static const u32 k_refens = 0x47ACu;
 
 void ga_mode_09(GaMachine *m) {
@@ -406,12 +406,12 @@ void ga_mode_10(GaMachine *m) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 11 ($46C2): o epílogo em páginas (roteiro $13A2C[$C320])       */
+/* Mode 11 ($46C2): epilogue in pages (script $13A2C[$C320])       */
 /* ------------------------------------------------------------------ */
-/* Cada página dura $258 quadros: fade para branco, limpa a tela, monta as 4
- * paletas, a arte (Nemesis), os textos ($484C) e os objetos ($501A) da
- * página, roda um quadro do motor de objetos e faz o fade de volta. Depois da
- * página $48 ($C320 == $4C) o fade vai a preto e pede o modo 12. */
+/* Each page lasts $258 frames: fade to white, clear the screen, build the 4
+ * palettes, the art (Nemesis), the texts ($484C) and the objects ($501A) of
+ * the page, run one frame of the object engine, and fade back. After page $48
+ * ($C320 == $4C) the fade goes to black and requests mode 12. */
 
 /* $9954: comando "antigo" (Y*$80 + X*2 + $C000) -> comando de escrita. */
 static u32 fim_cmd_fix(u32 d7) {
@@ -423,7 +423,7 @@ static u32 fim_cmd_fix(u32 d7) {
     return d7 | d6;                               /* $9968 or.w d6,d7 */
 }
 
-/* $4738: fade de 64 cores com d2 = 3 ($2FA2). */
+/* $4738: 64-color fade with d2 = 3 ($2FA2). */
 static void fim_fade3(GaMachine *m) {
     /* $473E andi.w #$F8FF,sr */
     ga_stage_palette_fade(m, 0x3F, 0, 3);         /* $4738..$4742 bsr $2FA2 */
@@ -437,8 +437,8 @@ static u32 fim_bytes_out(GaMachine *m, u32 a4, int d0) {
     return a4;
 }
 
-/* $2E12 com d6 = 0: escreve o comando d7 e o stream de a6 (até $FF).
- * Devolve o d7 final (cada $FE soma uma linha; o $484C continua dele). */
+/* $2E12 with d6 = 0: writes the d7 command and the stream from a6 (up to $FF).
+ * Returns the final d7 (each $FE adds a line; the $484C continues from it). */
 static u32 fim_emit(GaMachine *m, u32 d7, u32 a6) {
     for (;;) {
         ga_vdp_ctrl(m, (u16)(d7 >> 16));          /* $2E12 */
@@ -456,10 +456,10 @@ static u32 fim_emit(GaMachine *m, u32 d7, u32 a6) {
     }
 }
 
-/* $484C: um bloco de texto. a1 -> [moldura, Y, X, bytes...]. A moldura
- * ($179EE[byte]) vai 2 linhas abaixo; o texto usa os códigos $FF (fim),
- * $FE..$FB (linhas de base d4 + desvio), $FA (+1 linha), $F9/$F8 (nomes dos
- * personagens, tabela por região $FE00 bit7). Devolve o a1 final. */
+/* $484C: a text block. a1 -> [border, Y, X, bytes...]. The border
+ * ($179EE[byte]) is 2 lines below; the text uses codes $FF (end),
+ * $FE..$FB (base lines d4 + offset), $FA (+1 line), $F9/$F8 (character
+ * names, region-specific table $FE00 bit7). Returns the final a1. */
 static u32 fim_text_block(GaMachine *m, u32 a1) {
     u32 a6, d7, d4;
     u16 w;
@@ -536,7 +536,7 @@ static u32 fim_text_block(GaMachine *m, u32 a1) {
     }
 }
 
-/* $50B4: arte do objeto pela tabela $50E0 (+$7C, +$E, +$78, +$74). */
+/* $50B4: object art via table $50E0 (+$7C, +$E, +$78, +$74). */
 static void fim_obj_art(GaMachine *m, u32 a0, u16 d1) {
     u32 a3 = 0x50E0u + (u32)(s32)(s16)d1;         /* $50B4 lea $50E0(pc,d1.w),a3 */
     ga_write16(m, a0 + 0x7C, ga_read16(m, a3));   /* $50B8 */
@@ -545,7 +545,7 @@ static void fim_obj_art(GaMachine *m, u32 a0, u16 d1) {
     ga_write32(m, a0 + 0x74, ga_read32(m, a3 + 10));  /* $50C4 */
 }
 
-/* $B4EC: publica o quadro +$14 da animação +$12 (com o espelho +$7C). */
+/* $B4EC: publishes the +$14 frame of the +$12 animation (with the mirror +$7C). */
 static void fim_anim_publish(GaMachine *m, u32 a0) {
     u16 d0 = ga_read16(m, a0 + 0x12);             /* $B4EC */
     u32 a1;
@@ -561,16 +561,16 @@ static void fim_anim_publish(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x0A, ga_read32(m, a1 + 2 + (u32)f * 4u));   /* $B4DE/$B4E0 */
 }
 
-/* $501A: objetos da página a partir de a0 = $D000, lidos do stream a5:
- * palavra de controle d7 (0 = fim; bit9 = cópia do quadro do anterior,
- * espelhada; bit8 = animação pelo $8642; bits 13-14 -> +$17; byte baixo ->
- * +$14), depois +$8, +$1C, +$18 e (sem o bit9) +$12 e a arte ($50B4). */
+/* $501A: page objects starting from a0 = $D000, read from stream a5:
+ * control word d7 (0 = end; bit9 = copy of previous frame,
+ * mirrored; bit8 = animation by $8642; bits 13-14 -> +$17; low byte ->
+ * +$14), then +$8, +$1C, +$18 and (without bit9) +$12 and the art ($50B4). */
 static void fim_page_objects(GaMachine *m, u32 a0, u32 a5) {
     for (;;) {
         u16 d7 = ga_read16(m, a5); a5 += 2;       /* $501A move.w (a5)+,d7 */
         if (d7 == 0)                              /* $501C beq $507E: rts */
             return;
-        /* $5020 pea $5078: cada caso volta para o $5078 (a0 += $80) */
+        /* $5020 pea $5078: each case returns to $5078 (a0 += $80) */
         if (d7 & 0x0200) {                        /* $5026 btst #9,d7 / bne $5080 */
             u32 a4 = a0 - 0x80;                   /* $5080/$5082 lea -$80(a0),a4 */
             ga_write32(m, a0 + 0x0A, ga_read32(m, a4 + 0x0A));   /* $5086 */
@@ -605,7 +605,7 @@ static void fim_page_objects(GaMachine *m, u32 a0, u32 a5) {
     }
 }
 
-/* $47D4: monta a página $C320 (paletas, arte, textos e objetos). */
+/* $47D4: mounts page $C320 (palettes, art, text, and objects). */
 static void fim_page_build(GaMachine *m) {
     u32 a0 = ga_read32(m, 0x13A2Cu + (u32)(s32)(s16)ga_read16(m, 0xFFC320));   /* $47D4..$47E0 */
     u32 a5 = 0xFFC000;                            /* $47E2 */
@@ -627,7 +627,7 @@ static void fim_page_build(GaMachine *m) {
             }
         }
     }
-    for (;;) {                                    /* $480C: arte da página */
+    for (;;) {                                    /* $480C: page art */
         u16 w = ga_read16(m, a0); a0 += 2;        /* $480C move.w (a0)+,d7 */
         u16 d0;
         u32 cmd;
@@ -705,13 +705,13 @@ void ga_mode_11(GaMachine *m) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 12 ($63EC): a cena final (os heróis, a multidão e os fogos)    */
+/* Mode 12 ($63EC): the final scene (the heroes, the crowd, and the fireworks)    */
 /* ------------------------------------------------------------------ */
-/* Os objetos desta cena são os tipos $58..$5F da tabela $B76C, cujos
- * handlers ficam junto do modo ($6650..$6B8A). O despachante do port
- * (ga_objects.c, $B662) ainda não os conhece, por isso o modo usa uma cópia
- * fiel do $B662 (fim_objects_run) que os despacha. Se o despachante
- * compartilhado passar a chamar os ga_obj_type58.. daqui, a cópia sai. */
+/* The objects in this scene are types $58..$5F from table $B76C, whose
+ * handlers are located alongside the mode ($6650..$6B8A). The port dispatcher
+ * (ga_objects.c, $B662) does not yet know about them, so the mode uses a faithful
+ * copy of $B662 (fim_objects_run) to dispatch them. If the shared dispatcher
+ * starts calling ga_obj_type58.. from here, the copy will be removed. */
 
 /* $8460: arte do personagem d0 (tabela $8484, 12 bytes por personagem). */
 static void fim_player_art(GaMachine *m, u32 a0, u16 d0) {
@@ -722,8 +722,8 @@ static void fim_player_art(GaMachine *m, u32 a0, u16 d0) {
     ga_write16(m, a0 + 0x7C, 0x007C);             /* $8478 */
 }
 
-/* $6B66: monta um quadro de sprite em RAM (a2) a partir da tabela a1
- * indexada por $C33E: [n] e n+1 células (Y 0, tamanho 0, atributo
+/* $6B66: builds a sprite frame in RAM (a2) from the table a1
+ * indexed by $C33E: [n] and n+1 cells (Y 0, size 0, attribute
  * 1:(a3)+, X 0). */
 static void fim_cells_build(GaMachine *m, u32 a1, u32 a2) {
     u16 d0 = (u16)(ga_read16(m, 0xFFC33E) << 2);  /* $6B66..$6B6C */
@@ -741,8 +741,8 @@ static void fim_cells_build(GaMachine *m, u32 a1, u32 a2) {
     } while (d0 != 0xFFFF);                       /* $6B84 dbra d0 */
 }
 
-/* $6B8A: soma d7 ao Y de cada célula do quadro +$A e copia o X da tabela
- * de posições $C341 (bytes de 4 em 4, centrados pela contagem). */
+/* $6B8A: adds d7 to the Y of each cell in frame +$A and copies the X from the
+ * position table $C341 (4-byte chunks, centered by the count). */
 static void fim_cells_move(GaMachine *m, u32 a0, u8 d7) {
     u32 a1 = ga_read32(m, a0 + 0x0A);             /* $6B8A */
     u16 d0 = ga_read8(m, a1);                     /* $6B8E/$6B90 */
@@ -764,9 +764,9 @@ static void fim_cells_move(GaMachine *m, u32 a0, u8 d7) {
     } while (d0 != 0xFFFF);                       /* $6BB0 dbra d0 */
 }
 
-/* $6650 (tipo $58, $D000): o herói da frente. Anda até X $E0 e espera o
- * outro ($D098 = $148); depois do aceno ($C32C/$C33C) solta os 3 balões
- * ($5A em $D580..) e, a cada 3 passadas do ciclo, os fogos ($5C). */
+/* $6650 (type $58, $D000): the front hero. Walks up to X $E0 and waits for
+ * the other ($D098 = $148); after the wave ($C32C/$C33C) releases the 3 balloons
+ * ($5A in $D580..) and, every 3 steps of the cycle, the fireworks ($5C). */
 void ga_obj_type58(GaMachine *m, u32 a0) {
     if (ga_read16(m, 0xFFC32C) != 0) {            /* $6650 tst.w $C32C / beq $66EA */
         u8 d0;
@@ -853,8 +853,8 @@ l_6746:
     ga_write16(m, a0 + 0x60, 0xFFFF);             /* $674C */
 }
 
-/* $67A2 (tipo $59, $D080/$D100): os companheiros. Acenam no fim e andam
- * até +$66 / Y $148. */
+/* $67A2 (type $59, $D080/$D100): companions. They signal at the end and walk
+ * until +$66 / Y $148. */
 void ga_obj_type59(GaMachine *m, u32 a0) {
     u16 d0 = ga_read16(m, 0xFFC32C);              /* $67A2 */
     if (d0 != 0) {                                /* $67A6 beq $67BA */
@@ -893,8 +893,8 @@ void ga_obj_type59(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x18, (u16)(ga_read16(m, a0 + 0x18) + 1));   /* $681C */
 }
 
-/* $6822 (tipo $5A, $D580..$D680): os 3 balões. Sobem (Y -4) até $50, depois
- * caem com gravidade (+$28 += $C00) até $E0; o primeiro a chegar toca $A4. */
+/* $6822 (type $5A, $D580..$D680): the 3 balloons. Rise (Y -4) until $50, then
+ * fall with gravity (+$28 += $C00) until $E0; the first to reach touches $A4. */
 void ga_obj_type5A(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x60) & 0xFFFF] == 0) {      /* $6822 tst.b $60 / bne $6856 */
         ga_write32(m, a0 + 0x0A, 0x000173CAu);    /* $6828 */
@@ -931,8 +931,8 @@ void ga_obj_type5A(GaMachine *m, u32 a0) {
     ga_sound_cmd6(m, 0xA4);                       /* $68B6/$68B8 bsr $34C8 */
 }
 
-/* $68BE (tipo $5B, $D200): o cavalo/montaria que entra pela direita até X
- * $180, espera o balão ($D59C >= $154) e pula 5 vezes; no fim sai a $1F0. */
+/* $68BE (type $5B, $D200): the horse/ride that enters from the right until X
+ * $180, waits for the balloon ($D59C >= $154) and jumps 5 times; at the end exits at $1F0. */
 void ga_obj_type5B(GaMachine *m, u32 a0) {
     if (ga_read16(m, 0xFFC32A) != 0) {            /* $68BE tst.w $C32A / beq $68F2 */
         u8 was = m->ram[a0 & 0xFFFF];
@@ -981,10 +981,10 @@ l_690a:
     ga_write16(m, a0 + 0x64, 0);                  /* $6916 */
 }
 
-/* $6964 (tipo $5C, $D580): o foguete. Segue o herói ($D000, tabela $6A24
- * pelo quadro +$14), sobe em arco ($C322) e ao passar de X $17C vira a
- * explosão ($5D em +$80); depois desce em diagonal e solta as duas letras
- * ($5E/$5F em +$100/+$180). */
+/* $6964 (type $5C, $D580): the rocket. Follows the hero ($D000, table $6A24
+ * per frame +$14), rises in an arc ($C322) and upon passing X $17C turns into
+ * the explosion ($5D in +$80); then descends diagonally and releases the two letters
+ * ($5E/$5F in +$100/+$180). */
 void ga_obj_type5C(GaMachine *m, u32 a0) {
     if (ga_read16(m, 0xFFC324) != 0) {            /* $6964 tst.w $C324 / beq $69A0 */
         if (ga_read16(m, a0 + 0x60) != 0) {       /* $696A tst.w $60 / beq $697C */
@@ -1026,7 +1026,7 @@ void ga_obj_type5C(GaMachine *m, u32 a0) {
     {
         u32 a1 = 0xFFD000;                        /* $69F6 */
         u16 d0 = (u16)(m->ram[(a1 + 0x14) & 0xFFFF] << 2);   /* $69FA..$6A02 */
-        ga_write32(m, a0 + 0x0A, 0xFFFFC420u);    /* $69E8: quadro em RAM ($C420) */
+        ga_write32(m, a0 + 0x0A, 0xFFFFC420u);    /* $69E8: frame in RAM ($C420) */
         ga_write16(m, a0 + 0x20, 0x0010);         /* $69F0 */
         ga_write16(m, a0 + 0x18, (u16)(ga_read16(m, 0x6A24u + d0) + ga_read16(m, a1 + 0x18)));   /* $6A04..$6A0C */
         ga_write16(m, a0 + 0x1C, (u16)(ga_read16(m, 0x6A26u + d0) + ga_read16(m, a1 + 0x1C)));   /* $6A10..$6A18 */
@@ -1034,7 +1034,7 @@ void ga_obj_type5C(GaMachine *m, u32 a0) {
     }
 }
 
-/* $6A34 (tipo $5D): o clarão da explosão, $C quadros. */
+/* $6A34 (type $5D): the explosion flash, $C frames. */
 void ga_obj_type5D(GaMachine *m, u32 a0) {
     u8 was = m->ram[a0 & 0xFFFF];
     u16 t;
@@ -1055,8 +1055,8 @@ void ga_obj_type5D(GaMachine *m, u32 a0) {
         ga_write16(m, a0, 0);                     /* $6A74 clr.w (a0) */
 }
 
-/* $6A7A (tipo $5E): as letras de cima (quadro em RAM $FF8000) que caem e
- * se espalham pelas posições de $C340 (somadas de $391E8 a cada quadro). */
+/* $6A7A (type $5E): the top letters (frame in RAM $FF8000) that fall and
+ * spread across the positions of $C340 (summed from $391E8 per frame). */
 void ga_obj_type5E(GaMachine *m, u32 a0) {
     u8 was = m->ram[a0 & 0xFFFF];
     m->ram[a0 & 0xFFFF] = (u8)(was | 0x80);       /* $6A7A bset #7,(a0) */
@@ -1084,9 +1084,9 @@ void ga_obj_type5E(GaMachine *m, u32 a0) {
     fim_cells_move(m, a0, 0xFF);                  /* $6AD4/$6AD6 bra $6B8A (d7 = $FF) */
 }
 
-/* $6ADA (tipo $5F): as letras de baixo ($FF8100). Sobem 1 por quadro ($E
- * vezes), esperam $D2 quadros ($C326) e saem pela direita com o $5E; o
- * último a sair zera o roteiro ($C320..$C328) e avança o $C33E. */
+/* $6ADA (type $5F): the bottom letters ($FF8100). Rise 1 per frame ($E
+ * times), wait $D2 frames ($C326) and exit to the right with the $5E; the
+ * last to exit zeroes the script ($C320..$C328) and advances the $C33E. */
 void ga_obj_type5F(GaMachine *m, u32 a0) {
     u8 was = m->ram[a0 & 0xFFFF];
     m->ram[a0 & 0xFFFF] = (u8)(was | 0x80);       /* $6ADA bset #7,(a0) */
@@ -1128,11 +1128,11 @@ void ga_obj_type5F(GaMachine *m, u32 a0) {
     }
 }
 
-/* --- cópia fiel do motor de objetos $B662 (para despachar $58..$5F) --- */
+/* --- faithful copy of the $B662 object engine (to dispatch $58..$5F) --- */
 
-/* Tabela $B76C restrita ao que existe no modo 12; $00 ($B70E) e $1F
- * ($B76A) são `rts`. Outro tipo aqui é estado não previsto: marca como o
- * despachante compartilhado faz com os pendentes. */
+/* Table $B76C restricted to what exists in mode 12; $00 ($B70E) and $1F
+ * ($B76A) are `rts`. Another type here is an unhandled state: marks as the
+ * shared dispatcher does with the pending ones. */
 static void fim_obj_handler(GaMachine *m, u32 a0) {
     switch (m->ram[a0 & 0xFFFF] & 0x7F) {
     case 0x00: case 0x1F: break;                  /* $B70E / $B76A: rts */
@@ -1159,7 +1159,7 @@ static void fim_obj_kill(GaMachine *m, u32 a0) {
     ga_object_kill(m, a0);                        /* $B1D0 bra $B41C */
 }
 
-/* $B17E: Y pela câmera ($C204) e morte fora da faixa vertical. */
+/* $B17E: Y by the camera ($C204) and death outside the vertical band. */
 static void fim_obj_kill_y(GaMachine *m, u32 a0) {
     u32 d0;
     if (m->ram[(a0 + 2) & 0xFFFF] & 0x01)         /* $B17E btst #0,$2 / bne rts */
@@ -1170,7 +1170,7 @@ static void fim_obj_kill_y(GaMachine *m, u32 a0) {
         fim_obj_kill(m, a0);
 }
 
-/* $B1D4: X pela câmera ($C208) e morte fora da faixa horizontal. */
+/* $B1D4: X by the camera ($C208) and death outside the horizontal band. */
 static void fim_obj_kill_x(GaMachine *m, u32 a0) {
     u32 d0;
     if (m->ram[(a0 + 2) & 0xFFFF] & 0x01)         /* $B1D4 btst #0,$2 / bne rts */
@@ -1181,8 +1181,8 @@ static void fim_obj_kill_x(GaMachine *m, u32 a0) {
         fim_obj_kill(m, a0);
 }
 
-/* $B5CE: células do objeto para a sombra da SAT ($C184) — cópia do
- * obj_emit_cells de ga_objects.c (com o rastro oam_slot_* do host). */
+/* $B5CE: object cells for the SAT shadow ($C184) — copy of
+ * obj_emit_cells from ga_objects.c (with the host's oam_slot_* trail). */
 static void fim_emit_cells(GaMachine *m, u32 a0) {
     s16 d2 = (s16)ga_read16(m, a0 + 0x18);        /* $B5CE */
     s16 d3 = (s16)ga_read16(m, a0 + 0x1C);        /* $B5D2 */
@@ -1231,8 +1231,8 @@ static void fim_emit_cells(GaMachine *m, u32 a0) {
     }
 }
 
-/* $B506: lista de prioridade em $FF6000 (256 baldes de $20, pelo +$20) e
- * emissão de trás para frente. Cópia do obj_build_list de ga_objects.c. */
+/* $B506: priority list in $FF6000 (256 buckets of $20, per +$20) and
+ * back-to-front emission. Copy of obj_build_list from ga_objects.c. */
 static void fim_build_list(GaMachine *m) {
     u32 i;
     int pass;
@@ -1280,7 +1280,7 @@ static void fim_build_list(GaMachine *m) {
     }
 }
 
-/* $BD7C: empurrão entre $D000 e $D080 quando estão a menos de 8 em +$20. */
+/* $BD7C: push between $D000 and $D080 when they are less than 8 in +$20. */
 static void fim_duel_collide(GaMachine *m) {
     u32 a0 = 0xFFD000, a3 = 0xFFD080, a2;
     u16 d0 = (u16)(ga_read16(m, a0 + 0x20) - ga_read16(m, a3 + 0x20));   /* $BD84/$BD88 */
@@ -1331,10 +1331,10 @@ static void fim_duel_collide(GaMachine *m) {
         m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;     /* $BE3E */
 }
 
-/* $B662 (cópia): jogadores pelo $B710 (sem $B17E/$B1D4), $B1F8, $BD7C, 8
- * objetos de $D100 pelo $B74A (handler pulado com $C1C1 bit0) e 54 de
- * $D500 pelo $B720; termina no $B506 (o `pea`). O $B1F8 só age nos modos
- * $0C/$1C/$34/$38/$24/$10 ($B1F8..$B22C bne $B33A): no modo $30 é `rts`. */
+/* $B662 (copy): players by $B710 (without $B17E/$B1D4), $B1F8, $BD7C, 8
+ * objects of $D100 by $B74A (handler skipped with $C1C1 bit0) and 54 of
+ * $D500 by $B720; ends at $B506 (the `pea`). The $B1F8 only acts in modes
+ * $0C/$1C/$34/$38/$24/$10 ($B1F8..$B22C bne $B33A): in mode $30 is `rts`. */
 static void fim_objects_run(GaMachine *m) {
     int i;
     m->stage_obj_runs++;
@@ -1366,8 +1366,8 @@ static void fim_objects_run(GaMachine *m) {
     fim_build_list(m);                            /* $B6E0 rts -> $B506 */
 }
 
-/* $36F0: fonte do HUD — plano A cheio de ($855E | d1&$6000) e 16 words da
- * fonte em VRAM $ABC0 pelo $2DDC (d1 = bit ligado, d2 = 0 = desligado). */
+/* $36F0: HUD font — full plane A of ($855E | d1&$6000) and 16 words of
+ * the font in VRAM $ABC0 by $2DDC (d1 = bit on, d2 = 0 = off). */
 static void fim_font_hud(GaMachine *m, u16 d1) {
     u16 d2 = (u16)(d1 & 0x6000);                  /* $36F4/$36F6 */
     u16 d5 = (u16)(0x855E | d2);                  /* $36FC..$3706 */
@@ -1400,13 +1400,13 @@ static void fim_font_hud(GaMachine *m, u16 d1) {
     }
 }
 
-/* $3506: o "wipe" de tela cheia (14 passadas x 4 VBlanks). O blit $5970 só
- * age com $C172 == $8018 (o mapa) e d7 == 3: no modo 12 não faz nada. */
+/* $3506: full-screen "wipe" (14 passes x 4 VBlanks). The blit $5970 only
+ * acts with $C172 == $8018 (the map) and d7 == 3: in mode 12 does nothing. */
 static void fim_wipe_full(GaMachine *m) {
     int d1;
     u8 d3 = 1, d4 = 0x0D;                         /* $3506..$350A */
     u32 a5 = 0x36E0;                              /* $350C */
-    ga_write16(m, 0xFFC1B4, 0x0000);              /* $3512 (uma vez: o dbra volta ao $3518) */
+    ga_write16(m, 0xFFC1B4, 0x0000);              /* $3512 (once: the dbra returns to $3518) */
     for (d1 = 0x0D; d1 >= 0; d1--) {              /* $3548 dbra d1,$3518 */
         int d7;
         ga_write32(m, 0xFFC1B6, a5);              /* $3518 */
@@ -1544,16 +1544,16 @@ void ga_mode_12(GaMachine *m) {
 /* ------------------------------------------------------------------ */
 /* $81E2: estado $74 do jogador — a caminhada do final (modo 9)        */
 /* ------------------------------------------------------------------ */
-/* Chamado por obj_type8 (ga_objects.c) depois do $BE7E, como o `jmp
- * $6D68(pc,d0.w)` do original. a2 = $FE7C/$FE8C, a6 = $C176/$C178.
- * Fases (+$42 bit7 = init feito; +$41 bit0/bit1 = fase da caminhada):
- *   init: espera o texto $27 ($D580) sumir, mostra o jogador e faz o fade
- *         $2FA2 (16 cores, d2 = 6) com $C320 = 1 -> 2;
- *   0: anda em +$18 até $138 (vel. +$30 = $8000), vira e escolhe o alvo +$5E
- *      ($C0 para o P1, $190 para o P2);
- *   1: anda em +$1C (vel. +$2C = +-$10000) até +$5E, vira e para ($34);
- *   2: $C320 = 3 num quadro, 4 no seguinte com o letreiro $14 ($53F2), o
- *      plano B de volta e o $C104 bit4 (que faz o modo 9 pedir o mapa). */
+/* Called by obj_type8 (ga_objects.c) after $BE7E, like the `jmp
+ * $6D68(pc,d0.w)` in the original. a2 = $FE7C/$FE8C, a6 = $C176/$C178.
+ * Phases (+$42 bit7 = init done; +$41 bit0/bit1 = walking phase):
+ *   init: waits for text $27 ($D580) to disappear, shows the player and does the fade
+ *         $2FA2 (16 colors, d2 = 6) with $C320 = 1 -> 2;
+ *   0: walks +$18 until $138 (vel. +$30 = $8000), turns and chooses target +$5E
+ *      ($C0 for P1, $190 for P2);
+ *   1: walks +$1C (vel. +$2C = +-$10000) until +$5E, turns and stops ($34);
+ *   2: $C320 = 3 for one frame, 4 next with sign $14 ($53F2), the
+ *      B-plane back and the $C104 bit4 (which makes mode 9 request the map). */
 void ga_player_state74(GaMachine *m, u32 a0, u32 a2, u32 a6) {
     (void)a2; (void)a6;
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) { /* $81E2 btst #7,$42 / beq $82D8 */
@@ -1592,7 +1592,7 @@ void ga_player_state74(GaMachine *m, u32 a0, u32 a2, u32 a6) {
             m->ram[0xC320] = 3;                   /* $827E */
             return;
         }
-        /* $8286 cmpi.b #4,$C320: nunca igual aqui */
+        /* $8286 cmpi.b #4,$C320: never equal here */
         m->ram[0xC320] = 4;                       /* $828E */
         ga_write16(m, 0xFFC218, ga_read16(m, 0xFFC21C));   /* $8294 */
         ga_write16(m, 0xFFC21A, ga_read16(m, 0xFFC21E));   /* $829A */

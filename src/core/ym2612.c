@@ -1,23 +1,23 @@
-/* ym2612.c — síntese FM fiel do YM2612/OPN2 (ver ym2612.h).
+/* ym2612.c — faithful FM synthesis of the YM2612/OPN2 (see ym2612.h).
  *
- * Porte em C do emulador-oráculo (jgenesis: `ym2612.rs`, `ym2612/envelope.rs`,
- * `ym2612/phase.rs`, `ym2612/lfo.rs`), que gerou o WAV do console
- * (`gadump --audio-wav`). Referências originais documentadas no oráculo:
+ * C port of the oracle emulator (jgenesis: `ym2612.rs`, `ym2612/envelope.rs`,
+ * `ym2612/phase.rs`, `ym2612/lfo.rs`), which generated the console WAV
+ * (`gadump --audio-wav`). Original references documented in the oracle:
  *
- *  - tabela log-seno/pow2 e algoritmos:
+ *  - log-sine/pow2 table and algorithms:
  *      http://gendev.spritesmind.net/forum/viewtopic.php?p=6114#p6114
- *  - ordem/pipeline dos operadores:
+ *  - operator order/pipeline:
  *      http://gendev.spritesmind.net/forum/viewtopic.php?p=30063#p30063
- *  - incrementos do envelope (tabela de rates):
+ *  - envelope increments (rate table):
  *      http://gendev.spritesmind.net/forum/viewtopic.php?f=24&t=386&start=105
- *      (ataque: ...&start=405)
- *  - detune: tabela adaptada do fórum (phase.rs do oráculo)
+ *      (attack: ...&start=405)
+ *  - detune: forum-adapted table (oracle's phase.rs)
  *
- * O driver do Golden Axe usa: 6 canais, algoritmos 0/2/3/4/5, feedback 0-7,
- * TL até $7F, DT, KS=0..3, MUL (incl. 0 = x0.5), ADSR e o modo DAC nunca é
- * ligado; o LFO também nunca é ligado ($22 nunca é escrito) mas está
- * implementado. SSG-EG ($90) nunca é escrito: os flags são guardados, mas o
- * relógio do SSG (que só age com ele ligado) não é executado.
+ * The Golden Axe driver uses: 6 channels, algorithms 0/2/3/4/5, feedback 0-7,
+ * TL up to $7F, DT, KS=0..3, MUL (including 0 = x0.5), ADSR and the DAC mode
+ * is never enabled; the LFO is also never enabled ($22 is never written) but
+ * is implemented. SSG-EG ($90) is never written: flags are saved, but the
+ * SSG clock (which only acts when enabled) is not executed.
  */
 #include "ym2612.h"
 
@@ -28,25 +28,25 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-/* Taxa de amostragem nativa do chip: clock/144 (7670453/144 = 53267 Hz).
- * O envelope roda a 53267/3 = 17.756 Hz (divisor 3 do oráculo); o incremento
- * de fase é escalado por YM_CHIP_RATE/sample_rate. */
+/* Native chip sample rate: clock/144 (7670453/144 = 53267 Hz).
+ * The envelope runs at 53267/3 = 17.756 Hz (oracle's divisor 3); the phase
+ * increment is scaled by YM_CHIP_RATE/sample_rate. */
 #define YM_CHIP_RATE 53267u
 
-/* Saída do operador: 14 bits com sinal. O DAC de 9 bits do chip descarta os
- * 5 bits de baixo (o oráculo usa quantize_ym2612_output = 1). */
+/* Operator output: 14-bit signed. The chip's 9-bit DAC discards the
+ * 5 low bits (the oracle uses quantize_ym2612_output = 1). */
 #define YM_OP_MIN  (-8192)
 #define YM_OP_MAX  8160    /* $1FFF & ~$1F */
 #define YM_OUT_MASK ((int16_t)~31)
 
-/* ---- tabelas (calculadas uma vez, como no oráculo) ------------------- */
+/* ---- tables (computed once, like in the oracle) ------------------- */
 
-static uint16_t log_sine[512];     /* atenuação -log2(seno), 4.8 fixo     */
+static uint16_t log_sine[512];     /* attenuation -log2(sine), 4.8 fixed     */
 static uint16_t pow2_tab[256];     /* 2^-n, n = (i+1)/256, 0.11 fixo      */
 static int tables_ready;
 
-/* incrementos de atenuação por rate (0..63) e pela posição no contador de
- * ciclos (bits 2-0 após o shift) — envelope.rs do oráculo. */
+/* attenuation increments per rate (0..63) and cycle counter position (bits
+ * 2-0 after shift) — oracle's envelope.rs. */
 static const uint8_t env_inc[64][8] = {
     {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}, {0,1,0,1,0,1,0,1}, {0,1,0,1,0,1,0,1},
     {0,1,0,1,0,1,0,1}, {0,1,0,1,0,1,0,1}, {0,1,1,1,0,1,1,1}, {0,1,1,1,0,1,1,1},
@@ -78,7 +78,7 @@ static const uint8_t detune_tab[32][4] = {
     {0,  8, 16, 22},  {0,  8, 16, 22},  {0,  8, 16, 22},  {0,  8, 16, 22},
 };
 
-/* LFO: divisores por frequência ($22 bits 0-2) e tabela de FM (lfo.rs). */
+/* LFO: divisors by frequency ($22 bits 0-2) and FM table (lfo.rs). */
 static const uint8_t lfo_div[8] = { 108, 77, 71, 67, 62, 44, 8, 5 };
 static const uint8_t lfo_fm_inc[8][8] = {
     {0, 0, 0, 0, 0, 0, 0, 0},
@@ -98,7 +98,7 @@ static void tables_init(void) {
         double n, sine;
         if (j & 0x100)
             j = (~j) & 0xFF;              /* segundo quarto de onda */
-        n = (double)((j << 1) | 1);       /* índice 0..PI/2 deslocado */
+        n = (double)((j << 1) | 1);       /* index 0..PI/2 shifted */
         sine = sin(n / 512.0 * M_PI / 2.0);
         log_sine[i] = (uint16_t)round(-log2(sine) * 256.0);
     }
@@ -109,7 +109,7 @@ static void tables_init(void) {
     tables_ready = 1;
 }
 
-/* atenuação (5.8 fixo em log2) -> amplitude (o mesmo do oráculo). */
+/* attenuation (5.8 fixed in log2) -> amplitude (same as oracle). */
 static uint16_t att_to_amp(uint16_t att) {
     unsigned ip = (att >> 8) & 0x1F;
     if (ip >= 13)
@@ -117,7 +117,7 @@ static uint16_t att_to_amp(uint16_t att) {
     return (uint16_t)((pow2_tab[att & 0xFF] << 2) >> ip);
 }
 
-/* key code do envelope (block, F11 e a combinação de F10..F8). */
+/* envelope key code (block, F11 and the combination of F10..F8). */
 static uint8_t key_code(uint16_t fnum, uint8_t block) {
     unsigned f11 = (fnum >> 10) & 1;
     unsigned f10 = (fnum >> 9) & 1;
@@ -138,7 +138,7 @@ static uint16_t lfo_freq_mod(uint8_t counter, uint8_t fm_sens, uint16_t fnum) {
     idx = (counter & 0x20) ? (unsigned)((0x1F - (counter & 0x1F)) >> 2)
                            : (unsigned)((counter & 0x1F) >> 2);
     raw = lfo_fm_inc[fm_sens & 7][idx];
-    /* só os 7 bits mais altos do F-number somam incremento */
+    /* only the 7 high bits of the F-number sum the increment */
     for (i = 4; i < 11; i++)
         inc = (uint16_t)(inc + ((fnum >> i) & 1) * (raw >> (10 - i)));
     if (counter & 0x40)
@@ -178,7 +178,7 @@ static void env_clock(YmOperator *o) {
     uint16_t sustain_level, r, rate, inc;
     unsigned shift, idx;
 
-    /* contador de 12 bits que pula o 0 (verificado no hardware) */
+    /* 12-bit counter that skips 0 (verified in hardware) */
     o->cycle_count = (uint16_t)((o->cycle_count + 1) & 0x1FFF);
     o->cycle_count = (uint16_t)((o->cycle_count & 0xFFF) +
                                 (o->cycle_count >> 12));
@@ -209,9 +209,9 @@ static void env_clock(YmOperator *o) {
     inc = env_inc[rate][idx];
 
     if (o->env_phase == 0) {
-        /* att += (!att * inc) >> 4 — a multiplicação estoura em 16 bits,
-         * como no hardware (fórmula do fórum spritesmind). Rates 62/63 não
-         * fazem nada no ataque (o key-on já pula a fase). */
+        /* att += (!att * inc) >> 4 — the multiplication overflows to 16 bits,
+         * like in hardware (spritesmind forum formula). Rates 62/63 do
+         * nothing on attack (key-on already skips phase). */
         if (rate <= 61) {
             uint16_t notatt = (uint16_t)~o->attenuation;
             uint16_t step = (uint16_t)((uint16_t)(notatt * inc) >> 4);
@@ -220,7 +220,7 @@ static void env_clock(YmOperator *o) {
     } else {
         uint16_t a = o->attenuation;
         if (o->ssg_enabled) {
-            /* no modo SSG-EG a atenuação anda 4x, mas só abaixo de $200 */
+            /* in SSG-EG mode attenuation runs 4x, but only below $200 */
             if (a < 0x200)
                 a = (uint16_t)(a + 4 * inc);
         } else {
@@ -235,7 +235,7 @@ static void env_clock(YmOperator *o) {
 static void env_key_on(YmOperator *o) {
     unsigned rate;
     if (o->env_phase != 3)
-        return;                                    /* já em key-on */
+        return;                                    /* already in key-on */
     rate = 2u * o->attack_rate + o->key_scale_rate;
     if (rate >= 62) {
         o->env_phase = 1;                          /* pula o ataque */
@@ -264,7 +264,7 @@ static uint16_t env_current_att(const YmOperator *o) {
     return att;
 }
 
-/* ---- fase e saída do operador (porte de phase.rs + sample_clock) ------ */
+/* ---- operator phase and output (port of phase.rs + sample_clock) ------ */
 
 static uint32_t phase_increment(const YmOperator *o, uint8_t lfo_counter,
                                 uint8_t fm_sens) {
@@ -316,7 +316,7 @@ static int16_t clamp_carriers(int32_t sum) {
     return (int16_t)sum;
 }
 
-/* ---- canal: algoritmos com o pipeline do chip ------------------------ */
+/* ---- channel: algorithms with the chip pipeline ------------------------ */
 
 static int16_t channel_sample(YmChannel *ch) {
     int32_t fbmod = 0;
@@ -414,8 +414,8 @@ static int16_t channel_sample(YmChannel *ch) {
     return s;
 }
 
-/* panning + "ladder effect" (offset de +4/-3 passos de 1/32 do DAC) — o
- * oráculo liga emulate_ym2612_ladder_effect por padrão. */
+/* panning + "ladder effect" (+4/-3 DAC step offset of 1/32) — the
+ * oracle enables emulate_ym2612_ladder_effect by default. */
 static int16_t apply_panning(int16_t sample, int pan) {
     int p = pan ? 1 : 0;
     int adj = sample >= 0 ? 4 : -(4 - p);
@@ -450,8 +450,8 @@ static void write_op_reg(Ym2612 *y, unsigned base, uint8_t reg, uint8_t value) {
     YmOperator *o;
 
     if (off == 3)
-        return;                       /* não existe canal 4 no grupo */
-    /* a ordem dos operadores nos registradores é 1, 3, 2, 4 */
+        return;                       /* channel 4 does not exist in the group */
+    /* the order of operators in the registers is 1, 3, 2, 4 */
     opi = ((reg & 0x08) >> 3) | ((reg & 0x04) >> 1);
     o = &y->ch[base + off].op[opi];
     switch (reg >> 4) {
@@ -478,7 +478,7 @@ static void write_op_reg(Ym2612 *y, unsigned base, uint8_t reg, uint8_t value) {
         o->release_rate = value & 0x0F;
         o->sustain_level = (value >> 4) & 0x0F;
         break;
-    default:                      /* $90: SSG-EG (guardado; relógio não roda) */
+    default:                      /* $90: SSG-EG (saved; clock not running) */
         o->ssg_enabled = (value >> 3) & 1;
         o->ssg_attack = (value >> 2) & 1;
         o->ssg_alternate = (value >> 1) & 1;
@@ -531,7 +531,7 @@ static void write_group(Ym2612 *y, unsigned group, uint8_t reg, uint8_t value) {
 
     if (!group) {
         switch (reg) {
-        case 0x22:                       /* LFO: liga/desliga + frequência */
+        case 0x22:                       /* LFO: on/off + frequency */
             y->lfo_enabled = (value >> 3) & 1;
             if (!y->lfo_enabled)
                 y->lfo_counter = 0;
@@ -539,14 +539,14 @@ static void write_group(Ym2612 *y, unsigned group, uint8_t reg, uint8_t value) {
             y->lfo_max_div = lfo_div[y->lfo_freq];
             return;
         case 0x24: case 0x25: case 0x26:
-            return;                      /* timers (o port não usa IRQ de timer) */
-        case 0x27:                       /* modo múltiplo do canal 3 */
+            return;                      /* timers (the port does not use timer IRQ) */
+        case 0x27:                       /* multiple mode of channel 3 */
             y->ch[2].mode_multiple = (value & 0xC0) ? 1 : 0;
             update_phase_generators(&y->ch[2]);
             return;
         case 0x28: {                     /* key on/off por operador */
-            /* o grupo vem do bit 2 do valor (0 = canais 1-3, 1 = 4-6),
-             * não da porta em que o $28 foi escrito */
+            /* the group comes from bit 2 of the value (0 = channels 1-3, 1 = 4-6),
+             * not from the port where $28 was written */
             unsigned idx = ((value & 0x04) ? 3u : 0u) + (value & 3);
             YmChannel *c;
             unsigned any = 0;
@@ -593,9 +593,9 @@ void ym2612_write(Ym2612 *y, unsigned addr, unsigned value) {
     unsigned bank, reg;
 
     if (addr & 1) {
-        /* escrita de dado: cada PORTA tem o seu próprio latch de endereço
-         * ($4000/$4001 = banco 0, $4002/$4003 = banco 1) — o driver intercala
-         * as duas portas, então um latch único trocava os registradores. */
+        /* data write: each PORT has its own address latch
+         * ($4000/$4001 = bank 0, $4002/$4003 = bank 1) — the driver interleaves
+         * the two ports, so a single latch swaps the registers. */
         bank = (addr >> 1) & 1;
         reg = y->addr[bank];
         y->reg[bank][reg] = (uint8_t)value;
@@ -624,9 +624,9 @@ void ym2612_init(Ym2612 *y, unsigned sample_rate) {
     for (ch = 0; ch < 6; ch++) {
         for (op = 0; op < 4; op++) {
             YmOperator *o = &y->ch[ch].op[op];
-            o->attenuation = 0x3FF;      /* silêncio */
+            o->attenuation = 0x3FF;      /* silence */
             o->env_phase = 3;            /* release */
-            o->cycle_count = 1;          /* estado inicial do oráculo */
+            o->cycle_count = 1;          /* initial oracle state */
         }
         y->ch[ch].l_output = 1;
         y->ch[ch].r_output = 1;
@@ -642,7 +642,7 @@ void ym2612_render(Ym2612 *y, int16_t *dst, unsigned frames) {
     if (!tables_ready)
         tables_init();
     for (i = 0; i < frames; i++) {
-        /* envelope: uma atualização a cada 3 amostras do chip */
+        /* envelope: an update every 3 chip samples */
         y->env_accum += YM_CHIP_RATE;
         if (y->env_accum >= 3u * y->sample_rate) {
             y->env_accum -= 3u * y->sample_rate;
@@ -650,7 +650,7 @@ void ym2612_render(Ym2612 *y, int16_t *dst, unsigned frames) {
                 for (op = 0; op < 4; op++)
                     env_clock(&y->ch[ch].op[op]);
         }
-        /* LFO: um tick por amostra do chip */
+        /* LFO: one tick per chip sample */
         y->lfo_accum += YM_CHIP_RATE;
         while (y->lfo_accum >= y->sample_rate) {
             y->lfo_accum -= y->sample_rate;
@@ -668,8 +668,8 @@ void ym2612_render(Ym2612 *y, int16_t *dst, unsigned frames) {
                     c->op[op].am_sensitivity = c->am_sensitivity;
                 }
                 if (ch == 5 && y->dac_enabled)
-                    /* canal 6 em modo DAC: amostra PCM de 8 bits com sinal
-                     * (mesma conversão do oráculo) */
+                    /* channel 6 in DAC mode: 8-bit signed PCM sample
+                     * (same conversion as the oracle) */
                     smp = (int16_t)((y->dac_sample - 128) << 6);
                 else
                     smp = channel_sample(c);
@@ -677,8 +677,7 @@ void ym2612_render(Ym2612 *y, int16_t *dst, unsigned frames) {
                 sum_r += apply_panning(smp, c->r_output);
             }
             {
-                /* mono (L+R)/2 na escala do WAV do console: cada canal vale
-                 * no máximo +-49152, então (L+R)/2 * 32767/49152. */
+                /* mono (L+R)/2 on the console WAV scale: each channel is at most +-49152, so (L+R)/2 * 32767/49152. */
                 int32_t mono2 = sum_l + sum_r;
                 int64_t v = ((int64_t)mono2 * 32767 +
                              (mono2 >= 0 ? 49152 : -49152)) / 98304;

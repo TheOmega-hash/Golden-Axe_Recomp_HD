@@ -1,11 +1,11 @@
-/* ga_android.c — preparo no Android (antes do main do jogo).
- * Os arquivos do jogo (cenário HD, personagens, HUD, menu e a ROM) vêm nos
- * assets do APK, listados em assets/manifest.txt ("tamanho caminho" por
- * linha). Na 1a abertura (ou quando o tamanho muda) cada um é copiado para o
- * armazenamento do app, com uma barra de progresso; depois o processo entra
- * nessa pasta (chdir) e o jogo lê tudo pelos mesmos caminhos do PC.
- * O registro (stdout) vai para <armazenamento>/ga_log.txt e, se der, também
- * para /storage/emulated/0/Android/media/com.goldenaxe.hd/ga_log.txt. */
+/* ga_android.c — prepare on Android (before the game's main).
+ * The game files (HD scenario, characters, HUD, menu, and ROM) come from the
+ * APK assets, listed in assets/manifest.txt ("path size" per line). On the
+ * first launch (or when the size changes), each is copied to the app's
+ * storage, with a progress bar; then the process enters that folder (chdir)
+ * and the game reads everything using the same paths as on PC.
+ * The log (stdout) goes to <storage>/ga_log.txt and, if successful, also
+ * to /storage/emulated/0/Android/media/com.goldenaxe.hd/ga_log.txt. */
 #ifdef __ANDROID__
 #include <SDL.h>
 #include <errno.h>
@@ -93,7 +93,7 @@ int ga_android_prepare(void)
         SDL_RWclose(rw);
     }
     if (txt) {
-        /* 1a passada: o que falta copiar */
+        /* 1st pass: what's left to copy */
         for (char *l = txt; *l;) {
             char *e = strchr(l, '\n'), *sp;
             long sz;

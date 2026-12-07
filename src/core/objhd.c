@@ -14,9 +14,9 @@
 #endif
 
 typedef struct ObjImg {
-    uint32_t shape, cores;            /* cores = 0: vale para qualquer paleta */
+    uint32_t shape, cores;            /* cores = 0: valid for any palette */
     char path[512];
-    int tried;                        /* 1 = já tentou carregar               */
+    int tried;                        /* 1 = already tried to load               */
     uint32_t *rgba;
     int w, h, scale, ox, oy;
     uint32_t mask;                    /* contorno 1x da pose (.txt, 4o campo)  */
@@ -27,8 +27,8 @@ typedef struct ObjImg {
 struct ObjHd {
     ObjImg *img;
     int n, cap;
-    int *tab;                         /* hash aberto (shape ^ cores) -> índice */
-    uint64_t *seen;                   /* captura: chaves já gravadas          */
+    int *tab;                         /* open hash (shape ^ colors) -> index */
+    uint64_t *seen;                   /* capture: keys already recorded          */
     int seen_n, seen_cap;
     int hit, miss;
 };
@@ -153,7 +153,7 @@ int objhd_load_dir(ObjHd *o, const char *dir)
     return o->n;
 }
 
-/* carrega a imagem e o .txt (escala ox oy). `boxw` serve de padrão. */
+/* loads the image and .txt (scale ox oy). `boxw` serves as default. */
 static ObjImg *get(ObjHd *o, int i, int boxw)
 {
     ObjImg *im = &o->img[i];
@@ -180,14 +180,14 @@ static ObjImg *get(ObjHd *o, int i, int boxw)
 }
 
 /* ------------------------------------------------------------------ */
-/* composição 1x do objeto (índices) a partir da SAT na VRAM           */
+/* 1x composition of the object (indices) from the SAT in VRAM           */
 
 typedef struct Comp {
-    int x0, y0, w, h;                 /* caixa na TELA (1x, sem xoff)         */
+    int x0, y0, w, h;                 /* box on SCREEN (1x, without xoff)         */
     uint8_t *pix;                     /* (pal<<4 | cor), 0 = transparente     */
     uint32_t shape, shape_flip, cores;
-    uint32_t mask, mask_flip;         /* contorno (só opaco/transparente)     */
-    uint32_t tint;                    /* cor média (para a silhueta do piscar) */
+    uint32_t mask, mask_flip;         /* outline (only opaque/transparent)     */
+    uint32_t tint;                    /* average color (for the blink silhouette) */
     int prio;
 } Comp;
 
@@ -197,9 +197,9 @@ static uint16_t rw(const Vdp *v, uint32_t a)
     return (uint16_t)((v->vram[a] << 8) | v->vram[(a + 1) & 0xFFFF]);
 }
 
-/* posição de TELA da célula pela origem do objeto: o X/Y da SAT tem 9 bits e
- * dá a volta perto da borda (célula fora da tela à esquerda vira x ~ 380);
- * o deslocamento da célula em relação à origem cabe em -256..255. */
+/* SCREEN position of the cell from the object origin: the X/Y of the SAT has 9 bits and
+ * wraps around near the edge (cell off-screen to the left becomes x ~ 380);
+ * the cell displacement relative to the origin fits in -256..255. */
 static int rel9(int raw, int org) { return org + ((((raw - 128) - org) + 256) & 511) - 256; }
 
 static int compose(const Vdp *v, int first, int count, int ox, int oy, Comp *c)
@@ -225,14 +225,14 @@ static int compose(const Vdp *v, int first, int count, int ox, int oy, Comp *c)
         if (sy + H > y1) y1 = sy + H;
     }
     c->x0 = x0; c->y0 = y0; c->w = x1 - x0; c->h = y1 - y0;
-    if (c->w <= 0 || c->h <= 0 || c->w > 200 || c->h > 200) {   /* rastro inválido */
+    if (c->w <= 0 || c->h <= 0 || c->w > 200 || c->h > 200) {   /* invalid trail */
         if (getenv("GA_OBJ_LOG"))
             printf("[obj] descartado: celulas %d caixa %dx%d\n", count, c->w, c->h);
         return 0;
     }
     c->pix = calloc((size_t)c->w * (size_t)c->h, 1);
     if (!c->pix) return 0;
-    /* do último para o primeiro: o índice menor (frente) sobrescreve */
+    /* from last to first: the smaller index (front) overwrites */
     for (k = count - 1; k >= 0; k--) {
         uint32_t e = st + (uint32_t)(first + k) * 8u;
         int sy = rel9(rw(v, e) & 0x1FF, oy);
@@ -310,7 +310,7 @@ int objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n)
         if (idx < 0) idx = find(o, c.shape, 0);
         if (idx < 0) { idx = find(o, c.shape_flip, c.cores); mirror = 1; }
         if (idx < 0) { idx = find(o, c.shape_flip, 0); mirror = 1; }
-        if (idx < 0) {          /* mesma pose com outra paleta (flash da magia, variante) */
+        if (idx < 0) {          /* same pose with another palette (magic flash, variant) */
             for (int j = 0; j < o->n && idx < 0; j++)
                 if (o->img[j].shape == c.shape) { idx = j; mirror = 0; }
                 else if (o->img[j].shape == c.shape_flip) { idx = j; mirror = 1; }
@@ -321,7 +321,7 @@ int objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n)
         }
         im = idx >= 0 ? get(o, idx, c.w) : NULL;
         if (!im && c.tint && ((c.tint >> 16) & 0xFF) + ((c.tint >> 8) & 0xFF) + (c.tint & 0xFF) > 600) {
-            /* silhueta clara do piscar: mesma pose pelo contorno, pintada */
+            /* bright blink silhouette: same pose by the outline, painted */
             for (int j = 0; j < o->n && !im; j++) {
                 if (!o->img[j].tried) get(o, j, 0);
                 if (o->img[j].mask && o->img[j].mask == c.mask) { im = get(o, j, c.w); mirror = 0; }
@@ -372,9 +372,9 @@ int objhd_dump(ObjHd *o, const Vdp *v, const ObjHdInfo *info, int n,
         uint32_t luz = 0;
         if (!info[i].count) continue;
         if (!compose(v, info[i].first, info[i].count, info[i].org_x, info[i].org_y, &c)) continue;
-        /* uma imagem por forma (o fade/flash de paleta usa a mesma); a forma
-         * espelhada conta como a mesma pose. Grava de novo se ficou mais
-         * clara (a 1a aparição costuma ser no fade de entrada). */
+        /* one image per shape (the fade/flash of palette uses the same); the mirrored
+         * shape counts as the same pose. Rewrites if it became more
+         * clear (the 1st appearance usually happens on the fade-in). */
         {
             uint32_t opac = 0;
             for (int p = 0; p < c.w * c.h; p++)
@@ -384,7 +384,7 @@ int objhd_dump(ObjHd *o, const Vdp *v, const ObjHdInfo *info, int n,
                     opac++;
                 }
             if (opac && luz > 660u * opac)
-                luz = 1;          /* piscar branco: só fica se não houver versão normal */
+                luz = 1;          /* white blink: only stays if there is no normal version */
         }
         for (int s = 0; s < o->seen_n; s++)
             if ((uint32_t)o->seen[s] == c.shape || (uint32_t)o->seen[s] == c.shape_flip) {
@@ -446,11 +446,11 @@ int objhd_dump(ObjHd *o, const Vdp *v, const ObjHdInfo *info, int n,
 }
 
 /* ------------------------------------------------------------------ */
-/* Magia do plano A como imagem inteira (tools/pahd_comp.py = mesma chave).
- * Células cheias (padrão não vazio) nas linhas de TELA 3..24, ligadas em 8
- * vizinhos, formam um componente; forma = FNV de [dx | dy<<8 | flip<<16 |
- * pal<<20, hash do padrão] em ordem (dy, dx). Com imagem no pacote, as células
- * somem do plano A (pa_hide) e a imagem é desenhada pelo objdraw_pass. */
+/* Plane A Magic as whole image (tools/pahd_comp.py = same key).
+ * Filled cells (non-empty default) on SCREEN lines 3..24, connected in 8
+ * neighbors, form a component; shape = FNV of [dx | dy<<8 | flip<<16 |
+ * pal<<20, hash of the default] in order (dy, dx). With image in the pack,
+ * cells disappear from Plane A (pa_hide) and the image is drawn by objdraw_pass. */
 static uint32_t pat_hash(const Vdp *v, unsigned pat)
 {
     uint32_t a = (pat & 0x7FFu) << 5, h = 2166136261u;
@@ -464,7 +464,7 @@ int objhd_plane(ObjHd *o, Vdp *v)
     static uint16_t ent[PH][PW];
     static int16_t comp[PH][PW];
     static int stk[PW * PH][2];
-    static int16_t extm[PH][PW];                   /* células de borda (linhas 0-2/25+) ligadas */
+    static int16_t extm[PH][PW];                   /* edge cells (lines 0-2/25+) connected */
     int nx, ny, vs, n = 0, RT;
     uint32_t base;
     if (v->pa_hide_on) { memset(v->pa_hide, 0, sizeof v->pa_hide); v->pa_hide_on = 0; }
@@ -524,8 +524,8 @@ int objhd_plane(ObjHd *o, Vdp *v)
                     h = fnv(h, pat_hash(v, e & 0x7FF));
                     hi += (e >> 15) & 1;
                 }
-            /* extensão: células nas linhas de borda (0..2 e 25+) ligadas ao componente
-             * (cabeça do dragão etc.) somem e entram na imagem; a chave não muda */
+            /* extension: cells in the border lines (0..2 and 25+) connected to the component
+             * (dragon head, etc.) disappear and enter the image; the key does not change */
             int ex0 = x0, ey0 = y0, ex1 = x1, ey1 = y1;
             for (int pass = 0; pass < 2; pass++) {
                 int r0 = pass ? R1 : R0 - 1, r1 = pass ? RT : -1, dr = pass ? 1 : -1;
@@ -533,9 +533,9 @@ int objhd_plane(ObjHd *o, Vdp *v)
                     int mudou = 1;
                     while (mudou) {
                         mudou = 0;
-                        for (int x = x0 - 1; x <= x1 + 1; x++) {     /* só na largura da explosão */
+                        for (int x = x0 - 1; x <= x1 + 1; x++) {     /* only in the width of the explosion */
                             if (x < 0 || x >= nx || !ent[r][x] || extm[r][x] >= 0) continue;
-                            {   /* célula toda preta = preenchimento do HUD, não é magia */
+                            {   /* all-black cell = HUD fill, not magic */
                                 int preto = 1;
                                 for (int yy = 0; yy < 8 && preto; yy++)
                                     for (int xx = 0; xx < 8; xx++) {
@@ -562,7 +562,7 @@ int objhd_plane(ObjHd *o, Vdp *v)
             }
             idx = find(o, h, 0);
             im = idx >= 0 ? get(o, idx, (x1 - x0 + 1) * 8) : NULL;
-            /* posição na TELA: plano A anda com a rolagem (render: plano = tela - hs, tela + vs) */
+            /* position on SCREEN: plane A moves with scrolling (render: plane = screen - hs, screen + vs) */
             py = y0 * 8 - vs;
             py = ((py % (ny * 8)) + ny * 8) % (ny * 8);
             if (py >= 224) py -= ny * 8;
@@ -570,7 +570,7 @@ int objhd_plane(ObjHd *o, Vdp *v)
                 int ly = py + (y1 - y0 + 1) * 4;               /* linha do meio do componente */
                 if (ly < 0) ly = 0;
                 if (ly > 223) ly = 223;
-                {   /* modo de rolagem horizontal (R11): 0 = tela inteira usa a entrada 0 */
+                {   /* horizontal scrolling mode (R11): 0 = entire screen uses input 0 */
                     int hm = v->reg[11] & 3;
                     hs = v->hscroll[hm == 0 ? 0 : hm == 1 ? (ly & 7) : hm == 2 ? (ly & ~7) : ly];
                 }
@@ -584,7 +584,7 @@ int objhd_plane(ObjHd *o, Vdp *v)
                 if (log) printf("[pa] forma %08X %dx%d células %d tela %d,%d %s\n", h, x1 - x0 + 1,
                                 y1 - y0 + 1, k, px, py, im ? "HD" : "sem imagem");
             }
-            if (getenv("GA_PA_SAVE") && (!im || (getenv("GA_PA_SAVE_EXT") && (ex0 != x0 || ey0 != y0 || ex1 != x1 || ey1 != y1)))) {   /* captura: forma sem imagem -> <dir>/<forma>.png (1x) */
+            if (getenv("GA_PA_SAVE") && (!im || (getenv("GA_PA_SAVE_EXT") && (ex0 != x0 || ey0 != y0 || ex1 != x1 || ey1 != y1)))) {   /* capture: form without image -> <dir>/<form>.png (1x) */
                 static uint32_t vistas[2048];
                 static int nvis;
                 int ja = 0;
@@ -624,7 +624,7 @@ int objhd_plane(ObjHd *o, Vdp *v)
                 d->box_w = (x1 - x0 + 1) * 8; d->box_h = (y1 - y0 + 1) * 8;
                 d->mirror = 0; d->tint = 0;
                 d->prio = hi * 2 >= k;
-                d->first = d->prio ? -1 : 127;     /* prio 1: na frente dos sprites */
+                d->first = d->prio ? -1 : 127;     /* prio 1: in front of sprites */
             }
             for (int y = ey0; y <= ey1; y++)
                 for (int x = ex0; x <= ex1; x++)

@@ -1,5 +1,5 @@
-/* ga_machine.c — memória e portas do VDP mínimos para a descompilação.
- * A semântica dos comandos de VDP segue o jgenesis (ver ga_machine.h). */
+/* ga_machine.c — memory and VDP ports minimal for decompilation.
+ * VDP command semantics follow jgenesis (see ga_machine.h). */
 #include "ga_machine.h"
 
 #include <string.h>
@@ -8,14 +8,14 @@ void ga_machine_init(GaMachine *m, const u8 *rom, u32 rom_size) {
     memset(m, 0, sizeof *m);
     m->rom = rom;
     m->rom_size = rom_size;
-    m->hw_version = 0xA0;          /* MD1 típico: TMSS presente, nibble 0 */
+    m->hw_version = 0xA0;          /* Typical MD1: TMSS present, nibble 0 */
     m->port_a1000d = 0x00;
     m->pad_buttons[0] = 0xFF;      /* controles soltos (ativo-baixo) */
     m->pad_buttons[1] = 0xFF;
 }
 
 /* ------------------------------------------------------------------ */
-/* Memória                                                            */
+/* Memory                                                            */
 /* ------------------------------------------------------------------ */
 static int is_vdp(u32 addr) { return (addr & 0xFFFFF0) == 0xC00000; }
 
@@ -39,7 +39,7 @@ u8 ga_read8(GaMachine *m, u32 addr) {
         return (u8)(out | 0xC0);
     }
     if (is_vdp(addr))
-        return 0;                  /* status sem VBlank nem DMA pendente */
+        return 0;                  /* status without VBlank nor pending DMA */
     if (addr < m->rom_size)
         return m->rom[addr];
     return 0;
@@ -63,8 +63,8 @@ void ga_write8(GaMachine *m, u32 addr, u8 v) {
     if (addr >= 0xA00000 && addr < 0xA02000) {
         m->z80_space[addr & 0x1FFF] = v;
         if (addr >= 0xA01C05 && addr <= 0xA01C07 && v != 0) {
-            /* log circular: `snd_log_len` é monotônico (o host consome pelo
-             * total); as 64 entradas guardam os últimos comandos. */
+            /* circular log: `snd_log_len` is monotonic (the host consumes by
+             * total); the 64 entries store the last commands. */
             u32 slot = m->snd_log_len & 63u;
             m->snd_log_addr[slot] = (u8)(addr & 0xFF);
             m->snd_log_val[slot] = v;
@@ -79,7 +79,7 @@ void ga_write8(GaMachine *m, u32 addr, u8 v) {
     }
     if (is_vdp(addr)) {
         if (addr & 4)
-            return;                /* controle byte a byte: não usado pelo jogo */
+            return;                /* byte-by-byte control: not used by the game */
         ga_vdp_data8(m, v);
         return;
     }
@@ -88,7 +88,7 @@ void ga_write8(GaMachine *m, u32 addr, u8 v) {
         if (v & 0x40) m->io_ports_set = 1;
         return;
     case 0xA10003:
-    case 0xA10005:                 /* escrita no dado = nível do TH */
+    case 0xA10005:                 /* write to data = TH level */
         m->pad_th[addr == 0xA10003 ? 0 : 1] = v;
         return;
     case 0xA14000:
@@ -132,7 +132,7 @@ void ga_write32(GaMachine *m, u32 addr, u32 v) {
         m->tmss_value = v;
         return;
     }
-    ga_write16(m, addr, (u16)(v >> 16));       /* 68000: palavra alta primeiro */
+    ga_write16(m, addr, (u16)(v >> 16));       /* 68000: high word first */
     ga_write16(m, addr + 2, (u16)v);
 }
 
@@ -159,8 +159,8 @@ void ga_vdp_ctrl(GaMachine *m, u16 v) {
     d->cd = (u8)(((d->first >> 15) & 1) | ((v >> 3) & 6));
     d->addr = (u32)((d->first & 0x3FFF) | ((v & 7) << 14));
 
-    /* Fill de VRAM: comando de escrita em VRAM, bit 7 da 2ª palavra e modo
-     * de DMA = fill (R23 bits 7-6 = 10) com DMA ligado (R1 bit 4). */
+    /* VRAM fill: VRAM write command, bit 7 of the 2nd word and DMA mode
+     * = fill (R23 bits 7-6 = 10) with DMA enabled (R1 bit 4). */
     if (d->cd == 0 && d->is_write && (v & 0x80) &&
         (d->reg[1] & 0x10) && (d->reg[0x17] & 0xC0) == 0x80) {
         u32 len = (u32)(d->reg[0x13] | (d->reg[0x14] << 8));
@@ -230,8 +230,8 @@ void ga_vdp_data8(GaMachine *m, u8 byte) {
 }
 
 void ga_vdp_fill(GaMachine *m, u32 cmd, u32 count_bytes, u8 value) {
-    /* Sequência literal de $2B64: R15=1, comprimento em $93/$94, fonte em
-     * $97, comando com o bit de fill, byte de gatilho, R15=2. */
+    /* Literal sequence of $2B64: R15=1, length in $93/$94, source in
+     * $97, command with fill bit, trigger byte, R15=2. */
     u32 regs = (count_bytes - 1) & 0xFFFF;
     ga_vdp_ctrl(m, 0x8F01);
     ga_vdp_ctrl(m, (u16)(0x9400 | ((regs >> 8) & 0xFF)));
@@ -255,7 +255,7 @@ void ga_vdp_dma_burst(GaMachine *m, u32 d0, u32 d1, u16 d2, u32 d3,
                       const u8 *ram_src) {
     u32 words, i;
 
-    /* $F400 (= cópia de $2AAA): grava os 4 comandos de DMA no controle. */
+    /* $F400 (= copy of $2AAA): writes the 4 DMA commands to control. */
     ga_vdp_ctrl(m, (u16)(d0 >> 16));
     ga_vdp_ctrl(m, (u16)d0);
     ga_vdp_ctrl(m, (u16)(d1 >> 16));
@@ -264,7 +264,7 @@ void ga_vdp_dma_burst(GaMachine *m, u32 d0, u32 d1, u16 d2, u32 d3,
     ga_vdp_ctrl(m, (u16)(d3 >> 16));
     ga_vdp_ctrl(m, (u16)d3);
 
-    /* O hardware transfere em segundo plano; aqui é síncrono (só estado). */
+    /* Hardware transfers in background; here it is synchronous (state only). */
     words = (u32)(m->vdp.reg[0x13] | (m->vdp.reg[0x14] << 8));
     if (words == 0)
         words = 0x10000;
@@ -275,11 +275,11 @@ void ga_vdp_dma_burst(GaMachine *m, u32 d0, u32 d1, u16 d2, u32 d3,
     m->vdp.dma_copies++;
 }
 
-/* $2ABA (cópia em RAM $F410): DMA de `words` palavras de um endereço do 68k
- * (ROM ou RAM) para o VDP com o comando `cmd`. Programa R20/R19 (comprimento),
- * R22/R21/R23 (fonte >> 1, `andi.l #$7FFFFF`) e escreve o comando com o bit 7
- * ($2AF8 `ori.w #$80,d7`). A cópia é síncrona; os registradores ficam como no
- * console (o oráculo de tela compara os registradores do VDP). */
+/* $2ABA (copy in RAM $F410): DMA of `words` words from a 68k address
+ * (ROM or RAM) to the VDP with command `cmd`. Program R20/R19 (length),
+ * R22/R21/R23 (source >> 1, `andi.l #$7FFFFF`) and writes the command with bit 7
+ * ($2AF8 `ori.w #$80,d7`). The copy is synchronous; registers remain as in
+ * console (the screen oracle compares VDP registers). */
 void ga_dma_f410(GaMachine *m, u32 cmd, u32 src, u32 words) {
     u32 d5 = (src >> 1) & 0x7FFFFFu;                       /* $2AD4/$2AD6 */
     const u8 *p;
@@ -288,9 +288,9 @@ void ga_dma_f410(GaMachine *m, u32 cmd, u32 src, u32 words) {
     u32 n = (words ? words : 0x10000u) * 2u, i;
 
     src &= 0xFFFFFF;
-    /* A fonte é lida pelo barramento (ga_read8): RAM com volta em 64 KiB,
-     * ROM, e fora da ROM o que o port devolve para o barramento (0). Ler
-     * direto de m->rom + src estourava a memória com ponteiros fora da ROM. */
+    /* Source is read by the bus (ga_read8): RAM with wrap at 64 KiB,
+     * ROM, and outside ROM what the port returns to the bus (0). Reading
+     * directly from m->rom + src would overflow memory with pointers outside ROM. */
     for (i = 0; i < n; i++)
         buf[i] = ga_read8(m, src + i);
     p = buf;
@@ -301,9 +301,9 @@ void ga_dma_f410(GaMachine *m, u32 cmd, u32 src, u32 words) {
         cmd | 0x80u, p);
 }
 
-/* $2DA6: zera a paleta-alvo ($C000, 64 longs) e cai no $2DB8 (bset/bclr do
- * pedido em $C17C bit0): copia NA HORA a paleta corrente ($C080) para a CRAM
- * pela rotina $F400 e deixa o pedido desligado. */
+/* $2DA6: zeroes the target palette ($C000, 64 longs) and falls to $2DB8 (bset/bclr of
+ * request in $C17C bit0): copies ON THE SPOT the current palette ($C080) to CRAM
+ * by routine $F400 and leaves the request disabled. */
 void ga_clear_c000(GaMachine *m) {
     u32 i;
     for (i = 0; i < 0x40; i++)                                /* $2DA6..$2DAE */

@@ -1,4 +1,4 @@
-# Por padrão nada é incluído; só código e arquivos de build explicitamente permitidos.
+# Nothing is included by default; only source code and explicitly allowed build files.
 *
 !*/
 !*.c
@@ -17,7 +17,7 @@
 !/android/goldenaxe/gradlew
 !/android/goldenaxe/gradle/wrapper/gradle-wrapper.jar
 
-# Pastas locais e saídas sempre ficam fora, mesmo quando contêm extensões acima.
+# Local folders and outputs are always excluded, even when they contain the extensions above.
 /rom/
 /data/
 /build/

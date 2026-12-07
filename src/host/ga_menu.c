@@ -1,5 +1,6 @@
 /* ga_menu.c — menu de abertura HD. Ver ga_menu.h. */
 #include "ga_menu.h"
+#include "ga_update.h"
 #include "ga_font.h"
 #include "../core/png.h"
 #include <stdio.h>
@@ -24,7 +25,7 @@ static int img_load(Img *i, const char *dir, const char *nome)
     return 1;
 }
 
-/* redução por média de área (só para carregar as artes grandes uma vez) */
+/* reduction by area average (only to load large graphics once) */
 static void img_fit(Img *i, int maxw, int maxh)
 {
     double s = 1.0;
@@ -107,7 +108,7 @@ static int fonte_load(Fonte *f, const char *dir, const char *nome)
     return 1;
 }
 
-/* UTF-8 -> Latin-1 (o que a fonte tem) */
+/* UTF-8 -> Latin-1 (what the font has) */
 static int prox(const char **s)
 {
     const unsigned char *u = (const unsigned char *)*s;
@@ -152,7 +153,7 @@ static void texto(uint32_t *fb, const Fonte *f, int x, int y, const char *s, uin
             for (int yy = 0; yy < f->ch; yy++) {
                 int py = y + yy;
                 if (py < 0 || py >= MH) continue;
-                int lim = f->larg[c - 32] + 2;        /* só a própria letra */
+                int lim = f->larg[c - 32] + 2;        /* only the letter itself */
                 if (lim > f->cw) lim = f->cw;
                 for (int xx = 0; xx < lim; xx++) {
                     int px = x + xx;
@@ -181,6 +182,36 @@ enum { IT_MENUS, IT_JOGAR, IT_HEROI, IT_INICIO, IT_FUNDO, IT_HDHEROI, IT_TELA,
 #endif
        IT_IDIOMA, IT_SAIR, N_IT };
 
+#ifndef __ANDROID__
+/* Pop-ups (Windows): new version and optional downloads, per language */
+typedef struct PopText {
+    const char *newver, *hd, *pc6, *yes, *no, *ok, *downloading, *verifying, *installing,
+               *done_release, *done_hd, *done_pc6, *error, *background;
+} PopText;
+static const PopText POP[4] = {
+    {"Nova versão %s disponível! Baixar agora?", "As texturas HD não estão instaladas. Baixar agora (150 MB)?",
+     "Os cenários 6x não estão instalados. Baixar agora (230 MB)?", "Sim", "Não", "OK",
+     "Baixando", "Verificando...", "Instalando...", "Nova versão salva em Downloads. Extraia o ZIP para atualizar.",
+     "Texturas instaladas! Reiniciando o jogo...", "Cenários 6x instalados!", "Não foi possível baixar",
+     "Esc: continuar em segundo plano"},
+    {"New version %s available! Download now?", "HD textures are not installed. Download now (150 MB)?",
+     "6x backgrounds are not installed. Download now (230 MB)?", "Yes", "No", "OK",
+     "Downloading", "Verifying...", "Installing...", "New version saved to Downloads. Extract the ZIP to update.",
+     "Textures installed! Restarting the game...", "6x backgrounds installed!", "Download failed",
+     "Esc: continue in the background"},
+    {"¡Nueva versión %s disponible! ¿Descargar ahora?", "Las texturas HD no están instaladas. ¿Descargar ahora (150 MB)?",
+     "Los escenarios 6x no están instalados. ¿Descargar ahora (230 MB)?", "Sí", "No", "OK",
+     "Descargando", "Verificando...", "Instalando...", "Nueva versión guardada en Descargas. Extrae el ZIP para actualizar.",
+     "¡Texturas instaladas! Reiniciando el juego...", "¡Escenarios 6x instalados!", "No se pudo descargar",
+     "Esc: continuar en segundo plano"},
+    {"Nouvelle version %s disponible ! Télécharger ?", "Les textures HD ne sont pas installées. Télécharger (150 Mo) ?",
+     "Les décors 6x ne sont pas installés. Télécharger (230 Mo) ?", "Oui", "Non", "OK",
+     "Téléchargement", "Vérification...", "Installation...", "Nouvelle version enregistrée dans Téléchargements. Extrayez le ZIP.",
+     "Textures installées ! Redémarrage du jeu...", "Décors 6x installés !", "Échec du téléchargement",
+     "Échap : continuer en arrière-plan"}
+};
+#endif
+
 static const char *HEROI_NOME[3] = {"AX BATTLER", "TYRIS FLARE", "GILIUS THUNDERHEAD"};
 typedef struct MenuText {
     const char *normal, *selected, *hero, *stage, *background, *characters, *fullscreen, *resolution, *language, *exit;
@@ -195,6 +226,35 @@ static const MenuText TEXTOS[4] = {
 static const char *IDIOMAS[4] = {"Português", "English", "Español", "Français"};
 static const char *HEROI_ARQ[3] = {"char_ax.png", "char_tyris.png", "char_gilius.png"};
 
+#ifndef __ANDROID__
+/* simple word wrap for status messages */
+static void texto_wrap(uint32_t *fb, const Fonte *f, int x, int y, int maxw, const char *s, uint32_t cor)
+{
+    char line[256];
+    int n = 0;
+    line[0] = 0;
+    while (*s) {
+        const char *e = s;
+        char word[128], test[400];
+        int wl;
+        while (*e && *e != ' ') e++;
+        wl = (int)(e - s);
+        if (wl > 126) wl = 126;
+        memcpy(word, s, (size_t)wl);
+        word[wl] = 0;
+        snprintf(test, sizeof test, "%s%s%s", line, n ? " " : "", word);
+        if (n && texto_w(f, test) > maxw) {
+            texto(fb, f, x, y, line, cor, 1);
+            y += 28;
+            snprintf(line, sizeof line, "%s", word);
+        } else snprintf(line, sizeof line, "%s", test);
+        n = 1;
+        s = *e ? e + 1 : e;
+    }
+    if (line[0]) texto(fb, f, x, y, line, cor, 1);
+}
+#endif
+
 int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoice *c)
 {
     Img fundo[9], heroi[3], titulo;
@@ -204,6 +264,14 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
     SDL_GameController *pad = NULL;
     int sel = IT_MENUS, fim = -1, quadro = 0, heroi_ant = c->heroi, troca = 255;
     int item_y[N_IT];
+#ifndef __ANDROID__
+    int pop = 0, pop_act = -1, pop_sel = 0, pop_job = -1, nova_vista = 0, pop_t = 0;  /* 1 ask, 2 progress, 3 message */
+    char tag_nova[64] = "", pop_msg[600] = "";
+    ga_update_start(GA_UPD_CHECK);                        /* background update check */
+    if (ga_update_available() && !ga_update_pack_installed(0)) c->hd_fundo = c->hd_heroi = 0;
+#else
+    const int pop = 0;
+#endif
 #ifdef __ANDROID__
     const int row_start = 166, row_step = 49;
 #else
@@ -212,7 +280,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
     for (int i = 0; i < N_IT; i++) item_y[i] = row_start + i * row_step;
     if (c->resolucao != 6) c->resolucao = 4;
     if (c->idioma < 0 || c->idioma >= 4) c->idioma = 0;
-    if (c->inicio < 0) c->inicio = 0;      /* "Início" agora é só a fase; menus = botão próprio */
+    if (c->inicio < 0) c->inicio = 0;      /* "Start" is now just a phase; menus = own button */
     char nome[64];
 
     if (!fb || !tex) { free(fb); if (tex) SDL_DestroyTexture(tex); return 1; }
@@ -234,6 +302,14 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
         heroi_ant = c->heroi;
     }
     if (getenv("GA_MENU_LANG")) { int lang = atoi(getenv("GA_MENU_LANG")); if (lang >= 0 && lang < 4) c->idioma = lang; }
+#ifndef __ANDROID__
+    if (getenv("GA_MENU_POP")) {                       /* test: show a pop-up (new, hd or pc6) */
+        const char *p = getenv("GA_MENU_POP");
+        pop = 1; pop_act = !strcmp(p, "hd") ? GA_UPD_HD : !strcmp(p, "pc6") ? GA_UPD_PC6 : GA_UPD_RELEASE;
+        if (pop_act == GA_UPD_RELEASE) snprintf(tag_nova, sizeof tag_nova, "v0.7");
+        nova_vista = 1;
+    }
+#endif
     SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
         if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
@@ -245,6 +321,14 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             if (e.type == SDL_QUIT) fim = 0;
             else if (e.type == SDL_KEYDOWN) {
                 SDL_Keycode k = e.key.keysym.sym;
+#ifndef __ANDROID__
+                if (pop) {
+                    if (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_a || k == SDLK_d || k == SDLK_TAB) pop_sel ^= 1;
+                    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_z) ativa = 1;
+                    else if (k == SDLK_ESCAPE) { if (pop == 1) { pop_sel = 1; ativa = 1; } else pop = 0; }
+                    continue;
+                }
+#endif
                 if (k == SDLK_UP || k == SDLK_w) sel = (sel + N_IT - 1) % N_IT;
                 else if (k == SDLK_DOWN || k == SDLK_s) sel = (sel + 1) % N_IT;
                 else if (k == SDLK_LEFT || k == SDLK_a) mexe = -1;
@@ -254,6 +338,14 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
                 else if (k == SDLK_F11) c->tela_cheia = !c->tela_cheia, SDL_SetWindowFullscreen(win, c->tela_cheia ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
             } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
                 int b = e.cbutton.button;
+#ifndef __ANDROID__
+                if (pop) {
+                    if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT || b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) pop_sel ^= 1;
+                    else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_START) ativa = 1;
+                    else if (b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_BACK) { if (pop == 1) { pop_sel = 1; ativa = 1; } else pop = 0; }
+                    continue;
+                }
+#endif
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) sel = (sel + N_IT - 1) % N_IT;
                 else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) sel = (sel + 1) % N_IT;
                 else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT) mexe = -1;
@@ -281,7 +373,27 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             }
         }
         /* mouse: passar por cima escolhe; clique ativa (nas setas < > muda) */
-        if (mx >= 470 && mx < MW - 20)
+#ifndef __ANDROID__
+        if (pop) {
+            /* buttons: [Yes] at x 300..460, [No] at 500..660, y 380..424 (OK uses the Yes slot, centered) */
+            if (my >= 380 && my < 424) {
+                if (pop == 1 && mx >= 300 && mx < 460) { pop_sel = 0; if (clicou) ativa = 1; }
+                else if (pop == 1 && mx >= 500 && mx < 660) { pop_sel = 1; if (clicou) ativa = 1; }
+                else if (pop == 3 && mx >= 400 && mx < 560 && clicou) ativa = 1;
+            }
+            if (ativa) {
+                if (pop == 1 && pop_sel == 0) {
+                    if (ga_update_start(pop_act) || ga_update_busy()) { pop_job = pop_act; pop = 2; }
+                    else { pop = 3; snprintf(pop_msg, sizeof pop_msg, "%s", POP[c->idioma].error); }
+                } else if (pop == 1) {
+                    if (pop_act == GA_UPD_HD) c->hd_fundo = c->hd_heroi = 0;
+                    pop = 0;
+                } else if (pop == 3) pop = 0;
+            }
+            ativa = 0; mexe = 0;
+        }
+#endif
+        if (!pop && mx >= 470 && mx < MW - 20)
             for (int i = 0; i < N_IT; i++)
                 if (my >= item_y[i] - 6 && my < item_y[i] + 40) {
                     sel = i;
@@ -294,6 +406,8 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             if (sel == IT_JOGAR) fim = 1;
             else if (sel == IT_MENUS) { c->inicio = -1; fim = 1; }
             else if (sel == IT_SAIR) fim = 0;
+#ifndef __ANDROID__
+#endif
             else mexe = 1;
         }
         if (mexe) {
@@ -313,6 +427,35 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             default: break;
             }
         }
+#ifndef __ANDROID__
+        if (mexe && !pop && ga_update_available()) {
+            if ((sel == IT_FUNDO || sel == IT_HDHEROI) && (c->hd_fundo || c->hd_heroi) && !ga_update_pack_installed(0)) {
+                pop = 1; pop_act = GA_UPD_HD; pop_sel = 0;
+            } else if (sel == IT_RES && c->resolucao == 6 && !ga_update_pack_installed(1)) {
+                pop = 1; pop_act = GA_UPD_PC6; pop_sel = 0;
+            }
+        }
+        /* new version: ask once */
+        if (!nova_vista && !pop && ga_update_newer(tag_nova, sizeof tag_nova)) {
+            nova_vista = 1; pop = 1; pop_act = GA_UPD_RELEASE; pop_sel = 0;
+        }
+        /* job progress (also when the pop-up was hidden with Esc) */
+        if (pop_job >= 0) {
+            GaUpdJob j;
+            ga_update_poll(pop_job, &j);
+            if (j.state == GA_UPD_DONE) {
+                const PopText *pt = &POP[c->idioma];
+                snprintf(pop_msg, sizeof pop_msg, "%s", pop_job == GA_UPD_HD ? pt->done_hd : pop_job == GA_UPD_PC6 ? pt->done_pc6 : pt->done_release);
+                if (pop_job == GA_UPD_HD) { c->hd_fundo = c->hd_heroi = 1; pop_t = quadro; }
+                pop = 3; pop_act = pop_job; pop_job = -1;
+            } else if (j.state == GA_UPD_ERROR) {
+                snprintf(pop_msg, sizeof pop_msg, "%s: %.200s", POP[c->idioma].error, j.detail);
+                pop = 3; pop_act = -1; pop_job = -1;
+            }
+        }
+        /* HD pack installed: restart so the game loads it */
+        if (pop == 3 && pop_act == GA_UPD_HD && pop_t && quadro - pop_t > 90) fim = 2;
+#endif
         if (c->heroi != heroi_ant) { heroi_ant = c->heroi; troca = 0; }
         if (troca < 255) troca = troca + 24 > 255 ? 255 : troca + 24;
 
@@ -322,7 +465,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             if (bg->px) memcpy(fb, bg->px, MW * MH * 4);
             else for (int i = 0; i < MW * MH; i++) fb[i] = 0xFF101018u;
         }
-        /* painel escuro em degradê à direita */
+        /* dark panel with gradient to the right */
         for (int y = 0; y < MH; y++)
             for (int x = 440; x < MW; x++) {
                 unsigned a = (unsigned)(x < 520 ? (x - 440) * 170 / 80 : 170);
@@ -385,6 +528,41 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
         }
         texto(fb, &fp, 500, MH - 62, TEXTOS[c->idioma].hint1, 0xC0E0D8C8u, 1);
         texto(fb, &fp, 500, MH - 34, TEXTOS[c->idioma].hint2, 0xC0E0D8C8u, 1);
+#ifndef __ANDROID__
+        if (pop) {
+            const PopText *pt = &POP[c->idioma];
+            char msg[600] = "";
+            int barra = -1;
+            for (int k = 0; k < MW * MH; k++) fb[k] = over(0xB0000000u, fb[k], 255);
+            rect(fb, 176, 206, 608, 260, 0xFFC89020u);
+            rect(fb, 180, 210, 600, 252, 0xF0141418u);
+            if (pop == 1) {
+                if (pop_act == GA_UPD_RELEASE) snprintf(msg, sizeof msg, pt->newver, tag_nova);
+                else snprintf(msg, sizeof msg, "%s", pop_act == GA_UPD_HD ? pt->hd : pt->pc6);
+            } else if (pop == 2) {
+                GaUpdJob j;
+                ga_update_poll(pop_job, &j);
+                snprintf(msg, sizeof msg, "%s %d%%", !strcmp(j.detail, "verify") ? pt->verifying :
+                         !strcmp(j.detail, "install") ? pt->installing : pt->downloading, j.pct);
+                barra = j.pct;
+            } else snprintf(msg, sizeof msg, "%s", pop_msg);
+            texto_wrap(fb, &fp, 210, 240, 540, msg, 0xFFFFE9A0u);
+            if (pop == 1) {
+                for (int b = 0; b < 2; b++) {
+                    int bx = b ? 500 : 300, on = (pop_sel == b);
+                    rect(fb, bx, 380, 160, 44, on ? 0xFFC89020u : 0xFF303038u);
+                    texto_c(fb, &fp, bx + 80, 388, b ? pt->no : pt->yes, on ? 0xFFFFFFFFu : 0xFFD0C8B8u);
+                }
+            } else if (pop == 2) {
+                rect(fb, 210, 360, 540, 22, 0xFF202028u);
+                rect(fb, 210, 360, 540 * (barra < 0 ? 0 : barra) / 100, 22, 0xFFE0A030u);
+                texto_c(fb, &fp, 480, 404, pt->background, 0xA0E0D8C8u);
+            } else {
+                rect(fb, 400, 380, 160, 44, 0xFFC89020u);
+                texto_c(fb, &fp, 480, 388, pt->ok, 0xFFFFFFFFu);
+            }
+        }
+#endif
 
         {
             int ww, wh;
@@ -402,7 +580,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             SDL_RenderPresent(ren);
         }
         quadro++;
-        if (getenv("GA_MENU_SHOT") && quadro == 20) {   /* prova sem janela: grava e sai */
+        if (getenv("GA_MENU_SHOT") && quadro == 20) {   /* proof without window: records and exits */
             ga_png_write_rgba(getenv("GA_MENU_SHOT"), fb, MW, MH);
             fim = getenv("GA_MENU_JOGAR") ? 1 : 0;
         }

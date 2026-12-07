@@ -1,7 +1,7 @@
-/* sn76489.h — PSG (SN76489) do Mega Drive: 3 tons + ruído.
+/* sn76489.h — PSG (SN76489) of the Mega Drive: 3 tones + noise.
  *
- * O driver escreve bytes no port $7F11 do Z80 (o latch alterna entre o
- * registrador e o dado). O volume é ativo-baixo (0 = máximo) com 4 bits.
+ * The driver writes bytes to the Z80 port $7F11 (the latch alternates between
+ * the register and the data). The volume is active-low (0 = maximum) with 4 bits.
  */
 #ifndef GA_SN76489_H
 #define GA_SN76489_H
@@ -14,8 +14,8 @@ extern "C" {
 
 typedef struct Sn76489 {
     uint16_t tone[4];             /* N de contagem (10 bits)               */
-    uint8_t  vol[4];              /* 0 = máximo .. 15 = mudo               */
-    uint8_t  latch;               /* último registrador selecionado        */
+    uint8_t  vol[4];              /* 0 = maximum .. 15 = mute               */
+    uint8_t  latch;               /* last selected register                 */
     uint8_t  noise_mode;          /* bit2 = branco, bits1-0 = taxa         */
     uint32_t counter[4];
     uint32_t lfsr;
