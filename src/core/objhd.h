@@ -1,33 +1,33 @@
-/* objhd.h — imagem HD inteira por objeto (modelo do X-Men HD).
+/* objhd.h — one whole HD image per object (X-Men HD model).
  *
- * Em vez de trocar tile a tile, cada objeto do jogo (jogador, inimigo, efeito)
- * é composto em 1x a partir das entradas da tabela de sprites que ele ocupou
- * (o port registra isso em `obj_emit_cells`, $B5CE: oam_slot_first/count).
- * A forma 1x vira uma chave; se o pacote tem uma imagem para ela, o VDP
- * esconde as células do objeto (o que está atrás é composto normalmente) e
- * desenha a imagem inteira por cima.
+ * Instead of replacing tile by tile, each game object (player, enemy, effect)
+ * is composed at 1x from the sprite table entries it occupied
+ * (the port records this in `obj_emit_cells`, $B5CE: oam_slot_first/count).
+ * The 1x shape becomes a key; if the pack has an image for it, the VDP
+ * hides the object's cells (whatever is behind is composed normally) and
+ * draws the whole image on top.
  *
- * Chave: `forma` = FNV-1a de (w, h, índice de cor de cada pixel) e `cores` =
- * FNV-1a das cores RGB das linhas de paleta usadas. Arquivos do pacote:
- *   <forma>_<cores>.png   exata (8+8 dígitos hex)
- *   <forma>.png           vale para qualquer paleta (flash de dano etc.)
- *   + .txt opcional: "escala ox oy" (pixel da imagem que cai no canto
- *     superior esquerdo da caixa 1x). Sem .txt: escala = largura/caixa, 0 0.
- * A imagem também serve para o objeto ESPELHADO (o hash da forma espelhada é
- * procurado e a imagem é desenhada invertida).
+ * Key: `shape` = FNV-1a of (w, h, color index of each pixel) and `colors` =
+ * FNV-1a of the RGB colors of the palette lines used. Pack files:
+ *   <shape>_<colors>.png  exact match (8+8 hex digits)
+ *   <shape>.png           valid for any palette (damage flash etc.)
+ *   + optional .txt: "scale ox oy" (image pixel that lands on the top-left
+ *     corner of the 1x box). Without .txt: scale = width/box, 0 0.
+ * The image also serves the MIRRORED object (the mirrored shape hash is
+ * looked up and the image is drawn flipped).
  */
 #ifndef GA_OBJHD_H
 #define GA_OBJHD_H
 #include <stdint.h>
 #include "vdp.h"
 
-typedef struct ObjHdInfo {            /* um objeto do quadro (dado do jogo)   */
+typedef struct ObjHdInfo {            /* a frame object (game data)   */
     uint8_t first, count;             /* entradas da SAT (oam_slot_*)         */
     uint8_t type;                     /* byte 0 do objeto ($D000 + 128*slot)  */
     uint8_t group;                    /* 0 ax, 1 tyris, 2 gilius, 0xFF outro  */
-    uint32_t frame;                   /* +$0A: ponteiro do quadro na ROM      */
-    int16_t org_x, org_y;             /* origem do objeto na TELA (1x, sem xoff):
-                                       * +$1C - 128 e +$18 - 128 ($B5CE)       */
+    uint32_t frame;                   /* +$0A: pointer to frame in ROM      */
+    int16_t org_x, org_y;             /* object origin on SCREEN (1x, without xoff):
+                                       * +$1C - 128 and +$18 - 128 ($B5CE)       */
 } ObjHdInfo;
 
 struct ObjHd;
@@ -35,20 +35,20 @@ typedef struct ObjHd ObjHd;
 
 ObjHd *objhd_new(void);
 void   objhd_free(ObjHd *o);
-/* Indexa os PNGs de `dir` (e subpastas); carrega sob demanda. Devolve o nº. */
+/* Indexes the PNGs in `dir` (and subfolders); loads on demand. Returns the count. */
 int    objhd_load_dir(ObjHd *o, const char *dir);
 int    objhd_count(const ObjHd *o);
-/* Monta as imagens do quadro no VDP (v->objdraw / v->spr_hide). `n` objetos.
- * Com `o` NULL ou vazio, limpa (render idêntico ao original). */
+/* Mounts the images of the frame on the VDP (v->objdraw / v->spr_hide). `n` objects.
+ * With `o` NULL or empty, clears (render identical to the original). */
 int    objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n);
-/* Captura: grava cada forma ainda não vista em `dir/<grupo>/<forma>_<cores>.png`
- * (1x, RGBA) + .json. Devolve quantas novas gravou no quadro. */
+/* Capture: records each previously unseen shape in `dir/<group>/<shape>_<colors>.png`
+ * (1x, RGBA) + .json. Returns how many new ones it recorded on the board. */
 int    objhd_dump(ObjHd *o, const Vdp *v, const ObjHdInfo *info, int n,
                   const char *dir, const char *scene, uint32_t frame_no);
-/* Magia do plano A: cada explosão (componente de células) vira imagem inteira
- * (pacote: <forma>.png; ver tools/pahd_comp.py). Chamar DEPOIS do objhd_frame. */
+/* Magic of Plan A: each explosion (cell component) becomes the full image
+ * (package: <shape>.png; see tools/pahd_comp.py). Call AFTER objhd_frame. */
 int    objhd_plane(ObjHd *o, Vdp *v);
-/* estatística do último quadro: objetos com imagem / sem imagem */
+/* statistics of the last frame: objects with image / without image */
 void   objhd_stats(const ObjHd *o, int *hit, int *miss);
 
 #endif

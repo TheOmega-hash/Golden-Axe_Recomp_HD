@@ -1,12 +1,12 @@
-/* z80.h — intérprete Z80 mínimo para rodar o driver de som da ROM.
+/* z80.h — minimal Z80 interpreter to run the ROM sound driver.
  *
- * O driver do Golden Axe (0xDF8 bytes em $1D2F0, copiado para $A00000 pelo
- * $3332) roda no Z80 do Mega Drive: a RAM de 8 KiB em $0000-$1FFF, o YM2612
- * em $4000/$4001 e o PSG em $7F11. O núcleo não conhece esses periféricos:
- * recebe callbacks de leitura/escrita/in/out (ver `ga_sound.c`).
+ * The Golden Axe driver (0xDF8 bytes at $1D2F0, copied to $A00000 by
+ * $3332) runs on the Mega Drive Z80: 8 KiB RAM at $0000-$1FFF, the YM2612
+ * at $4000/$4001, and the PSG at $7F11. The core does not know these
+ * peripherals: it receives read/write/in/out callbacks (see `ga_sound.c`).
  *
- * A execução é por orçamento de ciclos (`z80_run`), com IM 1 (o VBlank do VDP
- * vira IRQ em $0038 — é o relógio que o driver usa).
+ * Execution is by cycle budget (`z80_run`), with IM 1 (the VDP VBlank
+ * becomes an IRQ at $0038 — this is the clock the driver uses).
  */
 #ifndef GA_Z80_H
 #define GA_Z80_H
@@ -25,7 +25,7 @@ typedef struct Z80 {
     uint8_t  iff1, iff2, im;
     int      halted;
     int      irq_line;           /* 1 = pedido de IRQ pendente (VBlank)     */
-    int      ei_delay;           /* EI só passa a valer depois da próxima   */
+    int      ei_delay;           /* EI only takes effect after the next   */
     uint64_t cycles;             /* ciclos executados (T-states)            */
 
     void *user;
@@ -36,13 +36,13 @@ typedef struct Z80 {
 } Z80;
 
 void z80_init(Z80 *z);
-/* Executa até consumir `cycles` T-states. Devolve os ciclos executados. */
+/* Executes until consuming `cycles` T-states. Returns the cycles executed. */
 int  z80_run(Z80 *z, int cycles);
 /* Levanta a linha de IRQ (o VBlank do VDP). */
 void z80_irq(Z80 *z);
 void z80_reset(Z80 *z);
 
-/* observabilidade: opcode não implementado (0 = nenhum) */
+/* observability: opcode not implemented (0 = none) */
 extern int z80_bad_op;
 extern uint16_t z80_bad_pc;
 extern uint8_t z80_bad_byte;

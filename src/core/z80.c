@@ -1,10 +1,10 @@
-/* z80.c — intérprete Z80 (ver z80.h).
+/* z80.c — Z80 interpreter (see z80.h).
  *
- * Cobre o conjunto documentado que os drivers de som de Mega Drive usam:
- * loads de 8/16 bits, aritmética/rotações, saltos/chamadas, stack, trocas,
- * prefixos CB (rotações, BIT/RES/SET), ED (LDI/LDIR, NEG, IM, ADC/SBC HL,
- * LD A,I/R, RRD/RLD) e DD/FD (IX/IY, inclusive (IX+d)). Instruções não
- * implementadas param o Z80 e contam em `z80_bad_op` (observabilidade).
+ * Covers the documented set that Mega Drive sound drivers use:
+ * 8/16-bit loads, arithmetic/rotations, jumps/calls, stack, swaps,
+ * CB prefixes (rotations, BIT/RES/SET), ED (LDI/LDIR, NEG, IM, ADC/SBC HL,
+ * LD A,I/R, RRD/RLD) and DD/FD (IX/IY, including (IX+d)). Unimplemented
+ * instructions halt the Z80 and count in `z80_bad_op` (observability).
  */
 #include "z80.h"
 
@@ -66,7 +66,7 @@ static uint16_t fetch16(Z80 *z) {
 static uint8_t inb(Z80 *z, uint16_t p) { return z->in(z->user, p); }
 static void outb(Z80 *z, uint16_t p, uint8_t v) { z->out(z->user, p, v); }
 
-/* acessos de 16 bits pela metade alta/baixa */
+/* 16-bit accesses via high/low half */
 static uint16_t get_bc(Z80 *z) { return (uint16_t)((z->b << 8) | z->c); }
 static uint16_t get_de(Z80 *z) { return (uint16_t)((z->d << 8) | z->e); }
 static uint16_t get_hl(Z80 *z) { return (uint16_t)((z->h << 8) | z->l); }
@@ -86,7 +86,7 @@ static uint16_t pop16(Z80 *z) {
     return v;
 }
 
-/* soma/subtração de 8 bits com os flags completos */
+/* 8-bit addition/subtraction with full flags */
 static uint8_t add8(Z80 *z, uint8_t a, uint8_t b, uint8_t cin) {
     uint16_t r = (uint16_t)a + b + cin;
     uint8_t v = (uint8_t)r;
@@ -172,7 +172,7 @@ static uint8_t sra(Z80 *z, uint8_t v) { uint8_t c = (uint8_t)(v & 1); v = (uint8
 static uint8_t sll(Z80 *z, uint8_t v) { uint8_t c = (uint8_t)(v >> 7); v = (uint8_t)((v << 1) | 1); z->f = (uint8_t)(szp[v] | (c ? CF : 0) | (parity[v] ? PF : 0)); return v; }
 static uint8_t srl(Z80 *z, uint8_t v) { uint8_t c = (uint8_t)(v & 1); v >>= 1; z->f = (uint8_t)(szp[v] | (c ? CF : 0) | (parity[v] ? PF : 0)); return v; }
 
-/* DAA: correção decimal */
+/* DAA: decimal correction */
 static uint8_t daa(Z80 *z) {
     uint8_t a = z->a, adj = 0, cf = (uint8_t)(z->f & CF);
     if ((z->f & HF) || (a & 0x0F) > 9) adj |= 0x06;
@@ -270,7 +270,7 @@ static uint8_t cb_op(Z80 *z, uint8_t op, uint8_t v) {
 static uint16_t idx_val(Z80 *z, int iy) { return iy ? z->iy : z->ix; }
 static void idx_set(Z80 *z, int iy, uint16_t v) { if (iy) z->iy = v; else z->ix = v; }
 
-/* executa uma instrução com prefixo DD/FD; devolve os ciclos */
+/* executes an instruction with DD/FD prefix; returns cycles */
 static int exec_idx(Z80 *z, int iy) {
     uint8_t op = fetch(z);
     uint16_t ix = idx_val(z, iy);
@@ -296,7 +296,7 @@ static int exec_idx(Z80 *z, int iy) {
     }
     case 0x23: idx_set(z, iy, (uint16_t)(ix + 1)); return 10;
     case 0x2B: idx_set(z, iy, (uint16_t)(ix - 1)); return 10;
-    case 0x24: z->h = (uint8_t)(ix >> 8); return 8;   /* IXH (não-doc) */
+    case 0x24: z->h = (uint8_t)(ix >> 8); return 8;   /* IXH (undocumented) */
     case 0x25: z->h = dec8(z, (uint8_t)(ix >> 8)); idx_set(z, iy, (uint16_t)((z->h << 8) | (ix & 0xFF))); return 8;
     case 0x26: z->h = fetch(z); idx_set(z, iy, (uint16_t)((z->h << 8) | (ix & 0xFF))); return 11;
     case 0x2C: z->l = (uint8_t)ix; return 8;
@@ -355,7 +355,7 @@ static int exec_idx(Z80 *z, int iy) {
         if ((sub & 0xC0) == 0) {
             uint8_t r = cb_op(z, sub, v);
             wr(z, a, r);
-            set_r(z, (sub >> 3) & 7, r);            /* forma não-doc: copia */
+            set_r(z, (sub >> 3) & 7, r);            /* undocumented form: copy */
         } else if ((sub & 0xC0) == 0x40) {
             cb_op(z, sub, v);                       /* BIT */
         } else {
@@ -370,7 +370,7 @@ static int exec_idx(Z80 *z, int iy) {
         break;
     }
     if (base) {
-        /* instruções que não usam (IX+d): reexecuta o opcode sem o prefixo */
+        /* instructions that do not use (IX+d): reexecute opcode without prefix */
         z->pc--;
         switch (op) {
         case 0x44: z->b = (uint8_t)(ix >> 8); return 8;
@@ -400,7 +400,7 @@ static int exec_idx(Z80 *z, int iy) {
         case 0xBC: sub8(z, z->a, (uint8_t)(ix >> 8), 0); return 8;
         case 0xBD: sub8(z, z->a, (uint8_t)ix, 0); return 8;
         default:
-            /* reexecuta o handler normal (o prefixo é ignorado) */
+            /* reexecute normal handler (prefix is ignored) */
             return 4;                        /* +4 do prefixo no caller */
         }
     }
@@ -492,7 +492,7 @@ static int exec_ed(Z80 *z) {
             set_bc(z, bc);
             z->f = (uint8_t)((z->f & (SF | ZF | CF)) | (bc ? PF : 0));
             if (op >= 0xB0 && bc != 0) {
-                /* LDIR/LDDR: repete a instrução (ED + opcode) até BC = 0 */
+                /* LDIR/LDDR: repeat instruction (ED + opcode) until BC = 0 */
                 z->pc -= 2;
             }
         }
@@ -513,7 +513,7 @@ static int exec_ed(Z80 *z) {
                              ((uint8_t)(z->a - v - ((z->f & HF) ? 1 : 0)) & YF) |
                              ((uint8_t)(z->a - v) & XF));
             if (op >= 0xB0 && bc != 0 && !(z->f & ZF))
-                z->pc -= 2;                        /* repete até achar ou BC = 0 */
+                z->pc -= 2;                        /* repeat until found or BC = 0 */
         }
         return (op >= 0xB0) ? 21 : 16;
     }
@@ -550,7 +550,7 @@ static int exec_ed(Z80 *z) {
     }
 }
 
-/* ---- execução -------------------------------------------------------- */
+/* ---- execution -------------------------------------------------------- */
 
 int z80_step(Z80 *z) {
     uint8_t op;

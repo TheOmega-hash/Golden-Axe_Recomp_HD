@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Monta APK sem ROM nem imagens HD. Os caminhos são informados por variáveis.
+# Builds the APK without ROM or HD images. Paths are given through environment variables.
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${ANDROID_SDK_ROOT:?Defina ANDROID_SDK_ROOT}"
-: "${SDL2_SRC:?Defina SDL2_SRC apontando para o fonte do SDL 2.28.5}"
+: "${SDL2_SRC:?Set SDL2_SRC to the SDL 2.28.5 source directory}"
 ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_SDK_ROOT/ndk/25.1.8937393}"
 CMAKE="$ANDROID_SDK_ROOT/cmake/3.22.1/bin/cmake"
 NINJA="$ANDROID_SDK_ROOT/cmake/3.22.1/bin/ninja"

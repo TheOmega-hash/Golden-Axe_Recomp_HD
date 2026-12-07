@@ -39,7 +39,7 @@ The debug APK is written to `android/goldenaxe/app/build/outputs/apk/debug/app-d
 
 ## Controls
 
-On Android: on-screen D-pad, **ATTACK**, **JUMP**, **MAGIC**, **START** and an HD toggle. The magic icon changes with the selected character. On PC: arrows/WASD, Z/J to attack, X/K to jump, C/L for magic, Enter for Start; F6 toggles HD and F11 toggles fullscreen.
+On Android: on-screen D-pad, attack, jump and magic buttons (labels currently in Portuguese: ATAQUE, PULO, MAGIA), **START** and an HD toggle. The magic icon changes with the selected character. On PC: arrows/WASD, Z/J to attack, X/K to jump, C/L for magic, Enter for Start; F6 toggles HD and F11 toggles fullscreen.
 
 ## Status
 
@@ -47,14 +47,16 @@ On Android: on-screen D-pad, **ATTACK**, **JUMP**, **MAGIC**, **START** and an H
 
 The SDL2 Java code included in `android/goldenaxe/app/src/main/java/org/libsdl/app`, except `RomSelectActivity.java`, follows the license in `SDL2-LICENSE.txt`. External dependencies keep their own licenses. No general license for the project's own code has been defined in this repository yet.
 
-## Optional downloads
+## Optional downloads and updates
 
-On Android, the start screen offers **Download or update HD textures**. On Windows, the download manager appears when `goldenaxe.exe` is started without arguments; keep `downloads.ps1` next to the executable. The pack is downloaded separately, verified with SHA-256 and installed into `data/`.
+The game runs without any HD pack. On Windows everything happens inside the title menu, with no extra windows:
 
-The manifest URL is `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. The **New versions** option offers the APK or the Windows ZIP from the latest release; installation is manual. The ROM is always chosen by the user and is never part of the packs.
+- **HD textures:** if the pack is not installed, the HD options show "No". Turning one of them on asks once to download the pack (about 150 MB); after the download and the SHA-256 check, the game restarts with HD enabled.
+- **6× backgrounds (PC):** choosing the 6× HD resolution without this pack asks to download it (about 230 MB).
+- **New versions:** when a newer release exists, a single pop-up offers to download it; the ZIP is saved to the Downloads folder and installed manually.
+
+Downloads are done by `downloads.ps1` (keep it next to `goldenaxe.exe`), which runs hidden, verifies the package against the manifest at `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json` and installs it into `data/`. On Android, the start screen offers **Download or update HD textures** and **New versions**. The ROM is always chosen by the user and is never part of the packs.
 
 The title menu is available in English, Portuguese, Spanish and French. **Normal game** starts the original sequence; **Start with selection** uses the hero and stage chosen in the menu. The language is saved in `goldenaxe.cfg`. Without the HD pack, the menu uses a simple presentation with a built-in font.
 
-On PC, the menu offers an internal HD resolution of 4× or 6×; 6× needs more processing power. The art comes from the installed HD pack.
-
-The Windows download manager also offers the optional 6× backgrounds for PC. When installed, the game uses them with the 6× HD resolution; other modes use the regular pack.
+On PC, the menu offers an internal HD resolution of 4× or 6×; 6× needs more processing power.

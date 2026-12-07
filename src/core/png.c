@@ -1,4 +1,4 @@
-/* png.c — PNG mínimo (ver png.h). */
+/* png.c — Minimal PNG (see png.h). */
 #include "png.h"
 
 #include <stdio.h>
@@ -46,7 +46,7 @@ static void put_be32(uint8_t *p, uint32_t v) {
 }
 
 /* ------------------------------------------------------------------ */
-/* escrita (zlib com blocos STORED)                                    */
+/* output (zlib with STORED blocks)                                    */
 /* ------------------------------------------------------------------ */
 
 static int write_chunk(FILE *f, const char *type, const uint8_t *data,
@@ -80,13 +80,13 @@ int ga_png_write_rgba(const char *path, const uint32_t *rgba, int w, int h) {
     put_be32(ihdr + 4, (uint32_t)h);
     ihdr[8] = 8;          /* bit depth   */
     ihdr[9] = 6;          /* color RGBA  */
-    ihdr[10] = 0;         /* compressão  */
+    ihdr[10] = 0;         /* compression  */
     ihdr[11] = 0;         /* filtro      */
-    ihdr[12] = 0;         /* sem Adam7   */
+    ihdr[12] = 0;         /* no Adam7   */
     ok &= fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8;
     ok &= write_chunk(f, "IHDR", ihdr, 13);
 
-    /* dados crus com filtro 0 por linha */
+    /* raw data with filter 0 per line */
     raw_len = (uint32_t)h * (1u + (uint32_t)w * 4u);
     raw = malloc(raw_len);
     if (!raw) { fclose(f); return 0; }
@@ -96,7 +96,7 @@ int ga_png_write_rgba(const char *path, const uint32_t *rgba, int w, int h) {
         row[0] = 0;
         for (x = 0; x < w; x++) {
             uint32_t c = rgba[(size_t)i * (size_t)w + (size_t)x];
-            /* convenção do framebuffer do port: 0xAARRGGBB */
+            /* framebuffer convention for port: 0xAARRGGBB */
             row[1 + x * 4 + 0] = (uint8_t)((c >> 16) & 0xFF);
             row[1 + x * 4 + 1] = (uint8_t)((c >> 8) & 0xFF);
             row[1 + x * 4 + 2] = (uint8_t)(c & 0xFF);
@@ -104,7 +104,7 @@ int ga_png_write_rgba(const char *path, const uint32_t *rgba, int w, int h) {
         }
     }
 
-    /* zlib: header + blocos STORED (máx 65535) + adler32 */
+    /* zlib: header + STORED blocks (max 65535) + adler32 */
     z_len = 2 + raw_len + (raw_len / 65535u + 1u) * 5u + 4u;
     z = malloc(z_len);
     if (!z) { free(raw); fclose(f); return 0; }
@@ -486,7 +486,7 @@ int ga_png_read_rgba(const char *path, uint32_t **out_rgba, int *out_w,
             uint32_t x;
             for (x = 0; x < w; x++) {
                 uint32_t r = 0, g = 0, b = 0, a = 255;
-                /* 16 bits por canal: o byte alto (big-endian) é o valor de 8 bits */
+                /* 16 bits per channel: the high byte (big-endian) is the 8-bit value */
                 switch (ctype) {
                 case 0: r = g = b = row[x * (uint32_t)bps]; break;
                 case 4:

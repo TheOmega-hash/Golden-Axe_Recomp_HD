@@ -6,15 +6,15 @@
 
 #include "ga_machine.h"
 
-/* Decodifica o stream em `src` (até `src_len` bytes) para `dst`.
- * O cabeçalho declara o número de células de 8x8 (32 bytes cada); `dst` precisa
- * comportar tiles*32 bytes. Em sucesso devolve 0 e grava em `*consumed` (se não
- * NULL) quantos bytes da fonte foram usados. Erros: -1 buffer/limites,
- * -2 fim da fonte, -3 cabeçalho/tabela inválidos, -4 destino pequeno. */
+/* Decodes the stream in `src` (up to `src_len` bytes) into `dst`.
+ * The header declares the number of 8x8 cells (32 bytes each); `dst` must
+ * accommodate tiles*32 bytes. On success returns 0 and writes into `*consumed` (if not
+ * NULL) how many bytes from the source were used. Errors: -1 buffer/limits,
+ * -2 end of source, -3 invalid header/table, -4 destination too small. */
 int ga_nemesis_decode(const u8 *src, u32 src_len, u8 *dst, u32 dst_len,
                       u32 *consumed);
 
-/* $2F1C: escreve na RAM ($C900) a tabela de códigos que a ROM monta. */
+/* $2F1C: writes into RAM ($C900) the code table that the ROM builds. */
 void ga_nemesis_ram_table(GaMachine *m, u32 pos);
 
 #endif /* GA_NEMESIS_H */

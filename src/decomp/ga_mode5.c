@@ -1,20 +1,21 @@
-/* ga_mode5.c — modo 5 ($5276): interlúdio do atrativo (a história em texto
- * entre as demonstrações).
- * Cada linha cita o endereço da ROM original (cartucho CRC32 E8182B90) e a
- * tela é conferida quadro a quadro contra a ROM pelo oráculo de tela
+/* ga_mode5.c — mode 5 ($5276): interlude of the attraction (the text story
+ * between the demos).
+ * Each line cites the address of the original ROM (cartridge CRC32 E8182B90) and
+ * the screen is checked frame by frame against the ROM by the screen oracle
  * (tools/oracle_modo.py + src/tools/modo_paridade.c).
  *
- * Fluxo: a demo ($1808) pede o modo 5 em $183E. A entrada ($52D2) limpa a
- * tela, sobe as artes, descompacta o mapa do texto em $FF2000 e copia a
- * moldura da história escolhida por $FE08; por quadro o $537A "datilografa"
- * o texto (uma coluna a cada 4 quadros). Start volta ao título; no fim do
- * tempo ($C180 = $12C) pede a demo de novo (ou o título a cada 3 histórias).
+ * Flow: the demo ($1808) requests mode 5 in $183E. The input ($52D2) clears
+ * the screen, raises the arts, unpacks the text map in $FF2000 and copies
+ * the frame of the story chosen by $FE08; per frame the $537A "typewriter"
+ * types the text (one column every 4 frames). Start returns to the title;
+ * at the end of the time ($C180 = $12C) it requests the demo again (or
+ * the title every 3 stories).
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
-/* $2E60: Nemesis em `pos` para o endereço corrente do VDP (o chamador emitiu
- * o comando); grava também a tabela de códigos em $C900 ($2F1C). */
+/* $2E60: Nemesis at `pos` for the current VDP address (the caller issued
+ * the command); also writes the code table at $C900 ($2F1C). */
 static void m5_nemesis_vdp(GaMachine *m, u32 pos) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -26,7 +27,7 @@ static void m5_nemesis_vdp(GaMachine *m, u32 pos) {
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $4FA0: limpa a tela (VBlank desligado, hscroll, VSRAM, sprites, plano B). */
+/* $4FA0: clears the screen (VBlank disabled, hscroll, VSRAM, sprites, plane B). */
 static void m5_clear(GaMachine *m) {
     u32 i;
     /* $4FA0 ori.w #$700,sr */
@@ -46,17 +47,17 @@ static void m5_clear(GaMachine *m) {
     ga_vdp_fill(m, 0x60000003u, 0x2000, 0);       /* $4FB4 bra $2B4C: plano B */
 }
 
-/* $9954: endereço de VRAM d7 -> comando de escrita (A13-A0 | $4000, A15-A14). */
+/* $9954: VRAM address d7 -> write command (A13-A0 | $4000, A15-A14). */
 static u32 m5_vram_cmd(u16 d7) {
     u32 d6 = (u32)((d7 & 0xC000) >> 14);          /* $9954..$995A andi / rol.w #2 */
     u32 c = (u32)((d7 & 0x3FFF) | 0x4000);        /* $995C andi.l / $9962 bset #14 */
     return (c << 16) | d6;                        /* $9966 swap / $9968 or.w */
 }
 
-/* $537A: a cada 4 quadros ($C17B & 3 == 0) escreve uma coluna do texto. O
- * roteiro em $FE1A é: [0][linhas-1][posição VRAM (palavra)][ponteiro (long)]
- * ...; um byte não nulo encerra ($FE24 = -1). Cada coluna é uma lista de
- * palavras terminada por palavra negativa; $FE22 avança 2 por coluna. */
+/* $537A: every 4 frames ($C17B & 3 == 0) write one column of text. The
+ * script in $FE1A is: [0][lines-1][VRAM position (word)][pointer (long)]
+ * ...; a non-null byte ends ($FE24 = -1). Each column is a list of
+ * words terminated by a negative word; $FE22 advances 2 per column. */
 static void m5_text_step(GaMachine *m) {
     u32 a0;
     if (m->ram[0xC17B] & 3)                       /* $537A..$5382 bne $539A */
@@ -132,7 +133,7 @@ static void m5_init(GaMachine *m) {
                       (a6 & 0xFFFFFF) >= 0xFF0000u ? &m->ram[a6 & 0xFFFF] : m->rom + (a6 & 0xFFFFFF),
                       (u32)d6 + 1u, (u32)d5 + 1u);
     ga_stage_sound_cmd(m, 0x89);                  /* $5350/$5352 jsr $345E */
-    ga_vdp_ctrl(m, 0x8700);                       /* $5358: cor de fundo 0 */
+    ga_vdp_ctrl(m, 0x8700);                       /* $5358: background color 0 */
     /* $5360 andi.w #$F8FF,sr */
     ga_vdp_vblank_on(m);                          /* $5364 bsr $2C7C */
     pos = 0x3090E;                                /* $5368/$536E bsr $2D8A */
@@ -148,7 +149,7 @@ void ga_mode_attract_interlude(GaMachine *m) {
     }
     ga_wait_vblank(m);                            /* $527E bsr $CBC */
     if ((m->ram[0xC177] | m->ram[0xC179]) & 0x80) {   /* $5282..$528E: Start */
-        ga_write16(m, 0xFFC170, 0x0004);          /* $52A4: título */
+        ga_write16(m, 0xFFC170, 0x0004);          /* $52A4: title */
         ga_fade_to_black(m);                      /* $52AA jmp $3068 */
         return;
     }
@@ -160,7 +161,7 @@ void ga_mode_attract_interlude(GaMachine *m) {
         m->ram[0xFE08]++;                         /* $52B8 */
         if (m->ram[0xFE08] == 3) {                /* $52BC */
             m->ram[0xFE08] = 0;                   /* $52C4 */
-            d0 = 0x0004;                          /* $52C8: título */
+            d0 = 0x0004;                          /* $52C8: title */
         }
         ga_write16(m, 0xFFC170, d0);              /* $52CC */
         return;

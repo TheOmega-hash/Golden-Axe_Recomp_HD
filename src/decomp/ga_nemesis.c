@@ -1,9 +1,9 @@
-/* ga_nemesis.c — decodificador Nemesis em C.
+/* ga_nemesis.c — Nemesis decoder in C.
  *
- * Transliteração direta de tools/mdnemesis.py (que por sua vez translitera
- * $2E60/$2E72/$2E7C/$2F1C/$2F7E/$2F92). O teste em test_boot.c confere o
- * resultado e o tamanho da fonte consumida contra valores obtidos da versão
- * Python para três streams da ROM.
+ * Direct transliteration of tools/mdnemesis.py (which in turn transliterates
+ * $2E60/$2E72/$2E7C/$2F1C/$2F7E/$2F92). The test in test_boot.c verifies the
+ * result and the font size consumed against values obtained from the Python
+ * version for three ROM streams.
  */
 #include "ga_nemesis.h"
 
@@ -29,7 +29,7 @@ int ga_nemesis_decode(const u8 *src, u32 src_len, u8 *dst, u32 dst_len,
     if (out_len > dst_len)
         return -4;
 
-    /* $2F1C: tabela de códigos (descritores até $FF, expandidos por prefixo) */
+    /* $2F1C: code table (descriptors up to $FF, expanded by prefix) */
     for (i = 0; i < 256; i++) {
         code_bits[i] = 0;
         code_val[i] = 0;
@@ -50,9 +50,9 @@ int ga_nemesis_decode(const u8 *src, u32 src_len, u8 *dst, u32 dst_len,
         run = ((b >> 4) & 7) + 1;
         if (pos >= src_len) return -2;
         prefix = src[pos++];
-        /* $2F4C/$2F56: cb = 0..8 (8 = entrada unica). O 68000 escreve tambem
-         * fora da tabela de 256 entradas (prefixo deslocado); essas escritas
-         * caem em RAM de rascunho e nunca sao lidas — aqui sao ignoradas. */
+        /* $2F4C/$2F56: cb = 0..8 (8 = single input). The 68000 also writes
+         * outside the 256-entry table (shifted prefix); these writes
+         * fall into scratch RAM and are never read — here they are ignored. */
         if (cb > 8)
             return -3;
         idx = (u32)prefix << (8 - cb);
@@ -110,7 +110,7 @@ int ga_nemesis_decode(const u8 *src, u32 src_len, u8 *dst, u32 dst_len,
         }
 
         if (run > tiles * 64 - nibbles_done)
-            run = tiles * 64 - nibbles_done;   /* $2EEC: para de escrever em a5 = 0 */
+            run = tiles * 64 - nibbles_done;   /* $2EEC: stop writing to a5 = 0 */
         for (k = 0; k < run; k++) {
             acc = ((acc << 4) | nib) & 0xFFFFFFFFu;
             nibbles_done++;
@@ -130,13 +130,13 @@ int ga_nemesis_decode(const u8 *src, u32 src_len, u8 *dst, u32 dst_len,
     return 0;
 }
 
-/* $2E7C/$2F1C: a tabela de códigos que a ROM monta na RAM ($C900, a1) antes de
- * decodificar. O decodificador em C acima usa vetores locais; esta função só
- * reproduz as ESCRITAS da ROM, para a RAM ficar idêntica à do console (o
- * oráculo de tela compara a RAM inteira). Aritmética de 16 bits e índice com
- * sinal como no 68000 (`move.w d7,(a1,d0.w)`). */
+/* $2E7C/$2F1C: the code table that the ROM builds in RAM ($C900, a1) before
+ * decoding. The C decoder above uses local vectors; this function only
+ * reproduces the ROM's WRITES, so that RAM remains identical to the console's
+ * (the screen oracle compares the entire RAM). 16-bit arithmetic and signed
+ * indexing as on the 68000 (`move.w d7,(a1,d0.w)`). */
 void ga_nemesis_ram_table(GaMachine *m, u32 pos) {
-    u32 a0 = pos + 2;                              /* $2E80: pula o cabeçalho */
+    u32 a0 = pos + 2;                              /* $2E80: skip the header */
     u16 d0 = 0, d1, d5, d7 = 0;
 
     d0 = (u16)((d0 & 0xFF00) | ga_read8(m, a0++));  /* $2F1C move.b (a0)+,d0 */
@@ -153,7 +153,7 @@ void ga_nemesis_ram_table(GaMachine *m, u32 pos) {
             d0 &= 0x0F;                            /* $2F3C */
             d7 |= (u16)(d0 << 8);                  /* $2F40..$2F44 */
             d1 = (u16)(8 - d0);                    /* $2F46/$2F48 */
-            if (d1 == 0) {                         /* $2F4C: código de 8 bits */
+            if (d1 == 0) {                         /* $2F4C: 8-bit code */
                 d0 = (u16)((d0 & 0xFF00) | ga_read8(m, a0++));
                 d0 = (u16)(d0 + d0);
                 ga_write16(m, 0xFFC900u + (u32)(s32)(s16)d0, d7);

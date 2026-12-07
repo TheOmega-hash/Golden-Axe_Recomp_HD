@@ -1,26 +1,26 @@
-/* ga_menu.h — menu de abertura HD (antes do jogo), no estilo do X-Men HD.
+/* ga_menu.h — HD opening menu (before the game), in the X-Men HD style.
  *
- * Tela própria 960x672 (4:3, com tarjas na janela): fundo = arte HD da fase
- * escolhida (desfocada), herói grande à esquerda, título e opções à direita.
- * Teclado (setas/WASD, Enter/Espaço/Z, Esc), mouse (passar/clicar, roda) e
- * controle (direcional/analógico, A/Start, B). As peças ficam em data/menu/
- * (tools/menu_assets.py + as artes dos heróis). */
+ * Custom screen 960x672 (4:3, with window borders): background = HD art of the
+ * chosen level (blurred), large hero on the left, title and options on the right.
+ * Keyboard (arrows/WASD, Enter/Space/Z, Esc), mouse (move/click, scroll) and
+ * controller (directional/analog, A/Start, B). Assets are in data/menu/
+ * (tools/menu_assets.py + hero art). */
 #ifndef GA_MENU_H
 #define GA_MENU_H
 #include <SDL.h>
 
 typedef struct GaMenuChoice {
     int resolucao;   /* render HD no PC: 4 ou 6 vezes */
-    int idioma;       /* 0 português, 1 inglês, 2 espanhol, 3 francês */
+    int idioma;       /* 0 Portuguese, 1 English, 2 Spanish, 3 French */
     int heroi;        /* 0 Ax, 1 Tyris, 2 Gilius                         */
-    int inicio;       /* -1 = tela de título do jogo; 0..7 = fase direto */
-    int hd_fundo;     /* 1 = fundo HD                                    */
+    int inicio;       /* -1 = game title screen; 0..7 = direct level */
+    int hd_fundo;     /* 1 = HD background                                    */
     int hd_heroi;     /* 1 = personagens HD                              */
-    int tela_cheia;   /* 1 = tela cheia                                  */
+    int tela_cheia;   /* 1 = fullscreen                                        */
 } GaMenuChoice;
 
-/* Roda o menu na janela/renderer do host. `c` entra com os valores atuais e
- * sai com a escolha. Devolve 1 = jogar, 0 = sair. `dir` = pasta das peças. */
+/* Runs the menu in the host window/renderer. `c` enters with current values and
+ * exits with the selection. Returns 1 = play, 0 = quit. `dir` = assets folder. */
 int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoice *c);
 
 #endif

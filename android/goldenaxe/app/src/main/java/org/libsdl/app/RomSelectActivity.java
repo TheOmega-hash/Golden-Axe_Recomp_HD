@@ -15,7 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.zip.CRC32;
 
-/** Escolhe uma ROM local antes de iniciar o SDL; o APK não contém o jogo. */
+/* Chooses a local ROM before starting SDL; the APK does not contain the game. */
 public final class RomSelectActivity extends Activity {
     private static final int PICK_ROM = 81;
     private static final long ROM_SIZE = 524288;
@@ -29,7 +29,7 @@ public final class RomSelectActivity extends Activity {
         showMenu();
     }
     private void showMenu() {
-        String[] choices = {"Jogar", "Baixar ou atualizar texturas HD", "Novas versões", "Escolher ROM", "Sair"};
+        String[] choices = {"Play", "Download or update HD textures", "New versions", "Choose ROM", "Exit"};
         new AlertDialog.Builder(this).setTitle("Golden Axe Recomp HD")
             .setItems(choices, (dialog, which) -> {
                 switch (which) {
@@ -43,22 +43,22 @@ public final class RomSelectActivity extends Activity {
     }
     private void downloadHd() {
         android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setMessage("Preparando download..."); progress.setCancelable(false); progress.show();
+        progress.setMessage("Preparing download..."); progress.setCancelable(false); progress.show();
         new Thread(() -> {
             try {
                 HdPackages.install(this, message -> runOnUiThread(() -> progress.setMessage(message)));
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setMessage("Texturas HD instaladas.")
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setMessage("HD textures installed.")
                     .setPositiveButton("OK", (d, w) -> showMenu()).show(); });
             } catch (Exception e) {
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Download indisponível")
-                    .setMessage("Não foi possível instalar as texturas: " + e.getMessage())
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Download unavailable")
+                    .setMessage("Could not install the textures: " + e.getMessage())
                     .setPositiveButton("OK", (d, w) -> showMenu()).show(); });
             }
         }).start();
     }
     private void openReleases() {
         android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setMessage("Procurando nova versão..."); progress.setCancelable(false); progress.show();
+        progress.setMessage("Checking for a new version..."); progress.setCancelable(false); progress.show();
         new Thread(() -> {
             try {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection)new java.net.URL("https://api.github.com/repos/TheOmega-hash/Golden-Axe_Recomp_HD/releases/latest").openConnection();
@@ -66,7 +66,7 @@ public final class RomSelectActivity extends Activity {
                 org.json.JSONObject release;
                 try (InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
                     byte[] b = new byte[4096]; int n;
-                    while ((n = in.read(b)) != -1) { if (bytes.size() + n > 262144) throw new Exception("Resposta muito grande."); bytes.write(b, 0, n); }
+                    while ((n = in.read(b)) != -1) { if (bytes.size() + n > 262144) throw new Exception("Response too large."); bytes.write(b, 0, n); }
                     release = new org.json.JSONObject(bytes.toString("UTF-8"));
                 } finally { c.disconnect(); }
                 org.json.JSONArray assets = release.getJSONArray("assets"); String found = null;
@@ -75,21 +75,21 @@ public final class RomSelectActivity extends Activity {
                     String name = asset.getString("name"), url = asset.getString("browser_download_url");
                     if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") && url.startsWith("https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases/download/")) { found = url; break; }
                 }
-                if (found == null) throw new Exception("Nenhum APK disponível na release.");
+                if (found == null) throw new Exception("No APK available in the release.");
                 final String url = found;
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Nova versão disponível")
-                    .setMessage("Baixar o APK para Downloads? A instalação será manual.")
-                    .setPositiveButton("Baixar", (d,w) -> { try {
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("New version available")
+                    .setMessage("Download the APK to Downloads? Installation is manual.")
+                    .setPositiveButton("Download", (d,w) -> { try {
                         android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(Uri.parse(url));
                         request.setTitle("Golden Axe Recomp HD").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                         request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Golden-Axe-Recomp-HD-update.apk");
                         ((android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
-                        Toast.makeText(this, "Download iniciado.", Toast.LENGTH_LONG).show();
-                    } catch (Exception e) { Toast.makeText(this, "Não foi possível iniciar o download.", Toast.LENGTH_LONG).show(); } showMenu(); })
-                    .setNegativeButton("Cancelar", (d,w) -> showMenu()).show(); });
+                        Toast.makeText(this, "Download started.", Toast.LENGTH_LONG).show();
+                    } catch (Exception e) { Toast.makeText(this, "Could not start the download.", Toast.LENGTH_LONG).show(); } showMenu(); })
+                    .setNegativeButton("Cancel", (d,w) -> showMenu()).show(); });
             } catch (Exception e) {
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Versão indisponível")
-                    .setMessage("Não foi possível consultar novas versões: " + e.getMessage())
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Version unavailable")
+                    .setMessage("Could not check for new versions: " + e.getMessage())
                     .setPositiveButton("OK", (d,w) -> showMenu()).show(); });
             }
         }).start();
@@ -99,7 +99,7 @@ public final class RomSelectActivity extends Activity {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         try { startActivityForResult(i, PICK_ROM); }
-        catch (Exception e) { error("Não foi possível abrir o seletor de arquivos."); }
+        catch (Exception e) { error("Could not open the file picker."); }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -109,34 +109,34 @@ public final class RomSelectActivity extends Activity {
         File dir = target.getParentFile();
         File part = new File(dir, "Golden_Axe.bin.part");
         try {
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("Não foi possível criar a pasta do aplicativo.");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("Could not create the app folder.");
             long count = 0;
             try (InputStream in = getContentResolver().openInputStream(data.getData());
                  FileOutputStream out = new FileOutputStream(part)) {
-                if (in == null) throw new Exception("Não foi possível ler o arquivo escolhido.");
+                if (in == null) throw new Exception("Could not read the selected file.");
                 byte[] buf = new byte[32768]; int n;
                 while ((n = in.read(buf)) != -1) {
                     count += n;
-                    if (count > ROM_SIZE) throw new Exception("A ROM precisa ter 512 KB e estar em formato BIN sem cabeçalho.");
+                    if (count > ROM_SIZE) throw new Exception("The ROM must be 512 KB in plain BIN format (no header).");
                     out.write(buf, 0, n);
                 }
             }
-            if (count != ROM_SIZE) throw new Exception("A ROM precisa ter 512 KB e estar em formato BIN sem cabeçalho.");
+            if (count != ROM_SIZE) throw new Exception("The ROM must be 512 KB in plain BIN format (no header).");
             try (FileInputStream in = new FileInputStream(part)) {
                 if (in.skip(0x100) != 0x100 || in.read() != 'S' || in.read() != 'E' || in.read() != 'G' || in.read() != 'A')
-                    throw new Exception("Arquivo inválido: cabeçalho de Mega Drive não encontrado.");
+                    throw new Exception("Invalid file: Mega Drive header not found.");
             }
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             startGame();
         } catch (Exception e) {
             part.delete();
-            error(e.getMessage() == null ? "Não foi possível importar a ROM." : e.getMessage());
+            error(e.getMessage() == null ? "Could not import the ROM." : e.getMessage());
         }
     }
     private void error(String message) {
-        new AlertDialog.Builder(this).setTitle("ROM não importada").setMessage(message)
-            .setPositiveButton("Tentar novamente", (d, w) -> pickRom())
-            .setNegativeButton("Sair", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
+        new AlertDialog.Builder(this).setTitle("ROM not imported").setMessage(message)
+            .setPositiveButton("Try again", (d, w) -> pickRom())
+            .setNegativeButton("Exit", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
     }
     private void startGame() {
         startActivity(new Intent(this, SDLActivity.class));

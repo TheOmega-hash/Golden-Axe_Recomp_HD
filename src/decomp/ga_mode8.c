@@ -1,26 +1,26 @@
-/* ga_mode8.c — modo 8 ($5A94): placar/estatísticas do fim de jogo.
+/* ga_mode8.c — mode 8 ($5A94): scoreboard/end-game statistics.
  *
- * Pedido pelo GAME OVER ($520A: $C170 = $20). Mostra "TOTAL SCORE" e os
- * números do jogador (P2 também em 2 jogadores, $C105 bit0), calcula a nota
- * ($61F4: $FE74 / $FE76 + $12C), sobe o quadro de classificações rolando o
- * plano A ($C218/$C21C na VSRAM pelo VBlank $5F0E), espera $2EE quadros ou um
- * botão e volta para o modo 0 (reinício). 8 subestados pela tabela $5AB0,
- * índice em $C320 (0,4,..,$1C).
+ * Requested by GAME OVER ($520A: $C170 = $20). Displays "TOTAL SCORE" and the
+ * player numbers (P2 also in 2-player mode, $C105 bit0), calculates the score
+ * ($61F4: $FE74 / $FE76 + $12C), scrolls the leaderboard up by scrolling plane
+ * A ($C218/$C21C in VSRAM during VBlank $5F0E), waits $2EE frames or a button
+ * press, and returns to mode 0 (restart). 8 sub-states via table $5AB0,
+ * index in $C320 (0,4,..,$1C).
  *
- * Cada linha cita o endereço da ROM original (cartucho CRC32 E8182B90) e a
- * tela é conferida quadro a quadro contra a ROM pelo oráculo de tela
- * (tools/oracle_modo.py + src/tools/modo_paridade.c). Nada de flags do port:
- * o estado vive na RAM ($C320 subestado, $C322 contador, $C326 letras).
+ * Each line cites the original ROM address (cartridge CRC32 E8182B90) and the
+ * screen is checked frame-by-frame against the ROM by the screen oracle
+ * (tools/oracle_modo.py + src/tools/modo_paridade.c). No port flags:
+ * the state lives in RAM ($C320 sub-state, $C322 counter, $C326 letters).
  *
- * Os `ori.w #$700,sr` / `andi.w #$F8FF,sr` da ROM não têm efeito no port (o
- * ISR só roda dentro de ga_wait_vblank) e ficam só citados.
+ * The `ori.w #$700,sr` / `andi.w #$F8FF,sr` from the ROM have no effect on the
+ * port (the ISR only runs inside ga_wait_vblank) and are merely cited.
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
 /* ------------------------------------------------------------------ */
-/* Auxiliares genéricos (cópias static fiéis de rotinas de outros      */
-/* arquivos/endereços)                                                 */
+/* Generic helpers (faithful static copies of routines from other          */
+/* files/addresses)                                                         */
 /* ------------------------------------------------------------------ */
 
 /* move.l d7,$C00004: comando de 32 bits na porta de controle. */
@@ -29,8 +29,8 @@ static void m8_ctrl32(GaMachine *m, u32 d7) {
     ga_vdp_ctrl(m, (u16)d7);
 }
 
-/* $2E60: Nemesis em `pos` para o endereço corrente do VDP (o chamador já
- * emitiu o comando); grava também a tabela de códigos em $C900 ($2F1C). */
+/* $2E60: Nemesis in `pos` for the current VDP address (the caller already
+ * issued the command); also writes the code table in $C900 ($2F1C). */
 static void m8_nemesis_vdp(GaMachine *m, u32 pos) {
     static u8 buf[0x10000];
     u32 used = 0, out, i;
@@ -42,8 +42,8 @@ static void m8_nemesis_vdp(GaMachine *m, u32 pos) {
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $2BD4: mapa RLE ($3120, base d0, a1 = $FF2000) e cópia de (d6+1) x (d5+1)
- * palavras para a VRAM a partir do comando d7 ($2BE6). */
+/* $2BD4: RLE map ($3120, base d0, a1 = $FF2000) and copy of (d6+1) x (d5+1)
+ * words to VRAM starting from command d7 ($2BE6). */
 static void m8_rle_to_plane(GaMachine *m, u32 src, u16 d0, u32 d7, u16 d5,
                             u16 d6) {
     u32 pos = src;
@@ -51,8 +51,8 @@ static void m8_rle_to_plane(GaMachine *m, u32 src, u16 d0, u32 d7, u16 d5,
     ga_row_copy_words(m, d7, &m->ram[0x2000], (u32)d6 + 1u, (u32)d5 + 1u);  /* $2BE6 */
 }
 
-/* $2D90: o $2D8A sem o `bset #0,$C17C` — lista (offset, n-1, palavras...)
- * de a6 para $C000+offset. */
+/* $2D90: the $2D8A without the `bset #0,$C17C` — lists (offset, n-1, words...)
+ * from a6 to $C000+offset. */
 static void m8_queue_ram_nobset(GaMachine *m, u32 *pos) {
     u32 a6 = *pos, a1;
     u16 d0;
@@ -65,9 +65,9 @@ static void m8_queue_ram_nobset(GaMachine *m, u32 *pos) {
     *pos = a6;
 }
 
-/* $2DA6: zera $C000..$C0FF (64 longs), liga o pedido de paleta e cai no
- * $2DB8, que o atende NA HORA: bclr #0,$C17C e DMA de $C080 (agora zerada)
- * para a CRAM pelo $F400. */
+/* $2DA6: clears $C000..$C0FF (64 longs), enables palette request and falls to
+ * $2DB8, which handles it IMMEDIATELY: bclr #0,$C17C and DMA from $C080 (now
+ * cleared) to CRAM via $F400. */
 static void m8_clear_palettes(GaMachine *m) {
     u32 i;
     for (i = 0; i < 0x40; i++)                    /* $2DA6..$2DAE */
@@ -80,8 +80,8 @@ static void m8_clear_palettes(GaMachine *m) {
     }
 }
 
-/* $3808: escala d0 pela dificuldade $FE35 (0 = igual, 1 = 75%, outro = 60%):
- * mulu.w / divu.w #$64 (o move.w guarda só o quociente). */
+/* $3808: scales d0 by difficulty $FE35 (0 = same, 1 = 75%, other = 60%):
+ * mulu.w / divu.w #$64 (the move.w saves only the quotient). */
 static u16 m8_scale(GaMachine *m, u16 d0) {
     u32 d1, prod, q;
     if (m->ram[0xFE35] == 0)                      /* $380A tst.b / beq */
@@ -103,9 +103,9 @@ static void m8_difficulty(GaMachine *m) {
     ga_write16(m, 0xFFFE78, m8_scale(m, ga_read16(m, 0xFFFE78)));  /* $37FA..$3802 */
 }
 
-/* $42D8 (arte da seleção de personagem, reusada pelo placar): paleta de a6
- * ($2D90), os 3 retratos por DMA ($4330 -> $F410), a fonte Nemesis $2F1FC em
- * VRAM $0000, dois mapas RLE no plano B e hscroll de tela inteira ($2CA2). */
+/* $42D8 (character selection art, reused by the scoreboard): a6 palette
+ * ($2D90), 3 portraits via DMA ($4330 -> $F410), Nemesis font $2F1FC in
+ * VRAM $0000, two RLE maps on plane B and full-screen hscroll ($2CA2). */
 static void m8_select_art(GaMachine *m, u32 a6) {
     u32 pos = a6;
     m8_queue_ram_nobset(m, &pos);                 /* $42D8 bsr $2D90 */
@@ -123,7 +123,7 @@ static void m8_select_art(GaMachine *m, u32 a6) {
 /* Auxiliares do modo 8                                                */
 /* ------------------------------------------------------------------ */
 
-/* abcd.b (X entra e sai). Os operandos aqui são sempre BCD válidos. */
+/* abcd.b (X enters and exits). Operands here are always valid BCD. */
 static u8 m8_abcd(u8 src, u8 dst, int *x) {
     u32 res = (u32)(src & 0x0F) + (dst & 0x0F) + (u32)*x;
     if (res > 9)
@@ -135,9 +135,9 @@ static u8 m8_abcd(u8 src, u8 dst, int *x) {
     return (u8)res;
 }
 
-/* $61C4: binário (d0.w) para BCD (long): para cada bit (ror.l #1, 28
- * vezes) soma em BCD, byte a byte com o X ($44FC: ccr = 0), a potência de 2
- * da tabela $2F0FE. Devolve d0 = d1. */
+/* $61C4: binary (d0.w) to BCD (long): for each bit (ror.l #1, 28
+ * times) sums in BCD, byte-by-byte with X ($44FC: ccr = 0), the power of 2
+ * from table $2F0FE. Returns d0 = d1. */
 static u32 m8_bcd(GaMachine *m, u32 d0) {
     u32 d1 = 0, a1 = 0x2F0FE;                     /* $61CA/$61CC */
     int d4, d3;
@@ -160,8 +160,8 @@ static u32 m8_bcd(GaMachine *m, u32 d0) {
     return d1;                                    /* $61F0 move.l d1,d0 */
 }
 
-/* $63A4: d6+1 letras de a6 (bytes) com base $500 | d5 a partir do comando
- * d7 (d0 preservado pelo movem). */
+/* $63A4: d6+1 letters from a6 (bytes) with base $500 | d5 starting from
+ * command d7 (d0 preserved by movem). */
 static void m8_text(GaMachine *m, u32 d7, u32 a6, u16 d6, u16 d5) {
     /* $63A4 movem / $63A8 ori.w #$700,sr */
     m8_ctrl32(m, d7);                             /* $63AC */
@@ -174,8 +174,8 @@ static void m8_text(GaMachine *m, u32 d7, u32 a6, u16 d6, u16 d5) {
     /* $63C4 movem / $63C8 andi.w #$F8FF,sr */
 }
 
-/* $5F3A: 14 cores de $2EFB8+d0 para $C0C2 e $C042 (alvo e corrente), cor
- * $EEE em $C04C/$C0CC e pedido de paleta. */
+/* $5F3A: 14 colors from $2EFB8+d0 to $C0C2 and $C042 (target and current),
+ * color $EEE in $C04C/$C0CC and palette request. */
 static void m8_palette(GaMachine *m, u16 d0) {
     u32 a1 = 0x2EFB8u + (u32)(s32)(s16)d0;        /* $5F3A/$5F40 adda.w */
     u32 a2 = 0xFFC0C2u, a3 = 0xFFC042u;           /* $5F42/$5F46 */
@@ -191,8 +191,8 @@ static void m8_palette(GaMachine *m, u16 d0) {
     m->ram[0xC17C] |= 0x01;                       /* $5F62 bset #0,$C17C */
 }
 
-/* $5F6A: número "MMMC.D" pequeno — milhar e centena só se houver dígito
- * significativo ($C324 bit0 marca), dezena sempre, ponto ($527), unidade. */
+/* $5F6A: small "MMMC.D" number — thousand and hundred only if there is a
+ * significant digit ($C324 bit0 marks), ten always, dot ($527), unit. */
 static void m8_num_dot(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     u32 d0 = m8_bcd(m, d0w);                      /* $5F6A bsr $61C4 */
     u16 d1;
@@ -218,15 +218,16 @@ static void m8_num_dot(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     /* $5FEC andi.w #$F8FF,sr */
 }
 
-/* Um dígito grande de 2 células ($5FF2/$616A): cima = $2E9CC[d1], baixo =
- * $2E9CC[d1 + $14] (d1 = dígito * 2). */
+/* A large digit of 2 cells ($5FF2/$616A): top = $2E9CC[d1], bottom =
+ * $2E9CC[d1 + $14] (d1 = digit * 2). */
 static u16 m8_big_cell(GaMachine *m, u16 d1, u16 d5) {
     return (u16)(ga_read16(m, 0x2E9CCu + (u32)(s32)(s16)d1) + d5);   /* (a4,d1.w) + d5 */
 }
 
-/* $5FF2: número "MMMC.D" grande (2 linhas). Cada dígito sobe uma linha
- * (d7 - $800000), grava a célula de cima, desce e grava a de baixo; o
- * milhar pulado não anda a coluna (fica em branco). Ponto $108 só embaixo. */
+/* $5FF2: large "MMMC.D" number (2 lines). Each digit scrolls up a line
+ * (d7 - $800000), writes the top cell, scrolls down and writes the bottom one;
+ * the skipped thousand does not move the column (stays blank). Dot $108 only
+ * at the bottom. */
 static void m8_num_big(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     u32 d0 = m8_bcd(m, d0w);                      /* $5FF2 bsr $61C4 */
     u16 d1;
@@ -281,8 +282,8 @@ static void m8_num_big(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     /* $6128 andi.w #$F8FF,sr */
 }
 
-/* $612E: número de 2 dígitos pequeno; a dezena zero é pulada (a unidade
- * cai na 1ª posição). */
+/* $612E: small 2-digit number; zero ten is skipped (the unit
+ * falls into the 1st position). */
 static void m8_num2(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     u32 d0 = m8_bcd(m, d0w);                      /* $612E bsr $61C4 */
     u16 d1;
@@ -298,9 +299,9 @@ static void m8_num2(GaMachine *m, u16 d0w, u32 d7, u16 d5) {
     /* $6164 andi.w #$F8FF,sr */
 }
 
-/* $616A: 2 dígitos grandes no buffer do mapa em RAM (a2): cima em (a2) e
- * 2(a2), baixo em $1C(a2) e $1E(a2) (linha de 14 palavras). O d7 += $800000
- * de $61B4 se perde no movem de quem chama. */
+/* $616A: 2 large digits in the map buffer in RAM (a2): top at (a2) and
+ * 2(a2), bottom at $1C(a2) and $1E(a2) (14-word line). The d7 += $800000
+ * from $61B4 is lost in the caller's movem. */
 static void m8_big2_ram(GaMachine *m, u16 d0w, u16 d5, u32 a2) {
     u32 d0 = m8_bcd(m, d0w);                      /* $616A bsr $61C4 */
     u16 d1;
@@ -318,8 +319,8 @@ static void m8_big2_ram(GaMachine *m, u16 d0w, u16 d5, u32 a2) {
     /* $61BE andi.w #$F8FF,sr */
 }
 
-/* $6380: tabela de contagens da classificação conforme o modo de jogo
- * ($C104 bit2 / bit1): $FE3C, $FE4C ou $FE5C (o bit1 vence). */
+/* $6380: classification count table according to game mode
+ * ($C104 bit2 / bit1): $FE3C, $FE4C or $FE5C (bit1 wins). */
 static u32 m8_rank_table(GaMachine *m) {
     u32 d0 = 0xFFFFFE3Cu;                         /* $6380 */
     if (m->ram[0xC104] & 0x04)                    /* $6386 btst #2 */
@@ -329,8 +330,8 @@ static u32 m8_rank_table(GaMachine *m) {
     return d0;
 }
 
-/* $6352: as 8 contagens da tabela ($6380) em dígitos grandes ($616A,
- * d5 = $6000) no mapa em $FF2032, uma a cada 2 linhas ($38 bytes). */
+/* $6352: the 8 counts of the table ($6380) in large digits ($616A,
+ * d5 = $6000) on the map at $FF2032, one every 2 lines ($38 bytes). */
 static void m8_rank_counts(GaMachine *m) {
     u32 a1 = m8_rank_table(m), a2 = 0xFF2032u;    /* $6356..$635C */
     int d4;
@@ -342,9 +343,8 @@ static void m8_rank_counts(GaMachine *m) {
     }
 }
 
-/* $61F4: nota = $FE74 / ($FE76 & $FF) + $12C em $C328 (P2: $FE78/$FE7A em
- * $C32A). divs.w: com estouro o d0 fica intacto; divisor 0 desvia para o
- * vetor 5 ($20E: bra $20E, o console trava) — o port para como no checksum. */
+/* $61F4: note = $FE74 / ($FE76 & $FF) + $12C in $C328 (P2: $FE78/$FE7A in
+ * $C32A). divs.w: with overflow d0 remains intact; divisor 0 jumps to vector 5 ($20E: bra $20E, console freezes) — the port behaves as in the checksum. */
 static int m8_rating(GaMachine *m, u16 num, u16 den, u16 *out) {
     s32 d0 = (s32)(u32)num;                       /* andi.l #$FFFF,d0 */
     s16 d1 = (s16)(den & 0xFF);                   /* andi.w #$FF,d1 */
@@ -374,9 +374,9 @@ static void m8_ratings(GaMachine *m) {
     ga_write16(m, 0xFFC32A, v);                   /* $622C/$6230 */
 }
 
-/* $631C: objeto tipo $1F (só desenha; $B7E8 = rts) em a0 com a arte da
- * entrada d2 da tabela $63CE (6 bytes: long $A, word 8), X = d0 ($1C),
- * Y = d1 ($18). Devolve a0 + $80. */
+/* $631C: object of type $1F (draws only; $B7E8 = rts) in a0 with the art of
+ * entry d2 from table $63CE (6 bytes: long $A, word 8), X = d0 ($1C),
+ * Y = d1 ($18). Returns a0 + $80. */
 static u32 m8_spawn(GaMachine *m, u32 a0, u16 d0, u16 d1, u8 d2) {
     u32 a1 = 0x63CEu + (u32)d2 * 6u;              /* $631C..$632A (d2 & $FF) * 6 */
     m->ram[a0 & 0xFFFF] = 0x1F;                   /* $632C */
@@ -389,8 +389,8 @@ static u32 m8_spawn(GaMachine *m, u32 a0, u16 d0, u16 d1, u8 d2) {
     return a0 + 0x80;                             /* $634C */
 }
 
-/* $624E..$6266: acha a faixa da nota (BCD) na tabela $2EF1A (limite, índice,
- * Y), soma 1 (até 99) na contagem a2+índice e devolve o Y. */
+/* $624E..$6266: finds the note band (BCD) in table $2EF1A (limit, index,
+ * Y), adds 1 (up to 99) to the count a2+index and returns Y. */
 static u16 m8_rank_of(GaMachine *m, u16 nota, u32 a2) {
     u32 d0 = m8_bcd(m, nota);                     /* bsr $61C4 */
     u32 a1 = 0x2EF1A;                             /* lea $2EF1A,a1 */
@@ -410,9 +410,9 @@ static u16 m8_rank_of(GaMachine *m, u16 nota, u32 a2) {
     return ga_read16(m, a1);                      /* move.w (a1)+,d1 */
 }
 
-/* $6236: classificação — conta a faixa da nota de cada jogador, cria os
- * objetos (rótulo $63CE[3/4] e retrato $63CE[$FE83/$FE93]) e redesenha o
- * quadro de contagens ($2E8FA + $6352) no plano A. */
+/* $6236: classification — counts each player's score range, creates the
+ * objects (label $63CE[3/4] and portrait $63CE[$FE83/$FE93]) and redraws the
+ * scoreboard ($2E8FA + $6352) on plane A. */
 static void m8_rank(GaMachine *m) {
     u32 a0 = 0xFFD000u;                           /* $6236 */
     u32 a2 = m8_rank_table(m);                    /* $623A/$623E */
@@ -437,13 +437,13 @@ static void m8_rank(GaMachine *m) {
     /* $6316 andi.w #$F8FF,sr */
 }
 
-/* $5E0A: próximo subestado. */
+/* $5E0A: next substate. */
 static void m8_next(GaMachine *m) {
     ga_write16(m, 0xFFC320, (u16)(ga_read16(m, 0xFFC320) + 4));   /* $5E0A */
     ga_write16(m, 0xFFC326, 0);                                    /* $5E0E */
 }
 
-/* subq.w #1,$C322 / bcc: verdadeiro quando o contador ERA 0 (empréstimo). */
+/* subq.w #1,$C322 / bcc: true when the counter WAS 0 (loan). */
 static int m8_tick(GaMachine *m) {
     u16 v = ga_read16(m, 0xFFC322);
     ga_write16(m, 0xFFC322, (u16)(v - 1));
@@ -454,8 +454,8 @@ static int m8_tick(GaMachine *m) {
 /* Subestados ($5AB0)                                                  */
 /* ------------------------------------------------------------------ */
 
-/* 0 ($5AD0): "TOTAL SCORE" ($2EF4A, 11 letras) uma letra a cada 3 quadros;
- * no fim, o placar pequeno ($5F6A) de $FE74 (P2: $FE78). */
+/* 0 ($5AD0): "TOTAL SCORE" ($2EF4A, 11 letters) one letter every 3 tiles;
+ * at the end, the small score ($5F6A) of $FE74 (P2: $FE78). */
 static void m8_state0(GaMachine *m) {
     u16 c326;
     if (!m8_tick(m))                              /* $5AD0/$5AD4 bcc $5B1C */
@@ -476,8 +476,8 @@ static void m8_state0(GaMachine *m) {
     m8_next(m);                                   /* bra $5E0A */
 }
 
-/* 1 ($5B56): 2ª linha ($2EF56, 11 letras; $2EF6A, 12, no duelo $C104
- * bit1) e o número de 2 dígitos ($612E): $FE76 (duelo: $FE2B + 1). */
+/* 1 ($5B56): 2nd line ($2EF56, 11 letters; $2EF6A, 12, in the duel $C104
+ * bit1) and the 2-digit number ($612E): $FE76 (duel: $FE2B + 1). */
 static void m8_state1(GaMachine *m) {
     u16 c326, d0;
     u32 a6;
@@ -505,8 +505,8 @@ static void m8_state1(GaMachine *m) {
     m8_next(m);                                   /* bra $5E0A */
 }
 
-/* 2 ($5BFC): 3ª linha ($2EF62, 8 letras), calcula a nota ($61F4) e a
- * mostra em dígitos grandes ($5FF2). */
+/* 2 ($5BFC): 3rd line ($2EF62, 8 letters), calculates the score ($61F4) and
+ * displays it in large digits ($5FF2). */
 static void m8_state2(GaMachine *m) {
     u16 c326;
     if (!m8_tick(m))                              /* $5BFC/$5C00 bcc $5C48 */
@@ -530,9 +530,9 @@ static void m8_state2(GaMachine *m) {
     m8_next(m);                                   /* bra $5E0A */
 }
 
-/* 3 ($5C86): a cada quadro sobe o plano A ($C218++, $C21C += 3) e redesenha
- * a moldura ($2E8EE, 5x2) e, com $C218 >= $10, o quadro de contagens
- * ($2E8FA + $6352, 14x19) na linha que acompanha a rolagem. */
+/* 3 ($5C86): every frame the plane A ($C218++, $C21C += 3) rises and redraws
+ * the border ($2E8EE, 5x2) and, when $C218 >= $10, the count frame
+ * ($2E8FA + $6352, 14x19) on the line that follows the scrolling. */
 static void m8_state3(GaMachine *m) {
     u32 d7;
     u16 d1;
@@ -568,11 +568,11 @@ static void m8_state3(GaMachine *m) {
         m8_next(m);
 }
 
-/* 5 ($5D3E): espera $2EE quadros ou um botão (B/C/A/Start de qualquer
- * controle); pisca a paleta a cada 4 quadros ($5F3A). Segredo: em 2
- * jogadores com as duas notas em [$1C3,$1F3), P1 direita leva o objeto
- * $D000 até X $144 ou P2 esquerda leva o $D100 até $BC -> troca o banco de
- * som ($340A, d7 do $B506) e toca $FF. */
+/* 5 ($5D3E): wait for $2EE frames or a button press (B/C/A/Start from any
+ * controller); flash the palette every 4 frames ($5F3A). Secret: in 2
+ * player mode with both notes in [$1C3,$1F3), P1 right takes the object
+ * $D000 until X $144 or P2 left takes the $D100 until $BC -> swap the sound
+ * bank ($340A, d7 of $B506) and play $FF. */
 static void m8_state5(GaMachine *m) {
     u16 v = (u16)(ga_read16(m, 0xFFC322) - 1);    /* $5D3E subq.w #1,$C322 */
     int segredo = 0;
@@ -599,7 +599,7 @@ static void m8_state5(GaMachine *m) {
     if (segredo) {
         ga_sound_load_driver(m, 0x1E0E8u, m->sat_link);   /* $5DDA bsr $340A (d7 = link do $B506) */
         ga_wait_vblank(m);                        /* $5DDE bsr $CBC */
-        /* $5DE2 bsr $3458 (ccr = 1) / bcs $5DEC: sai na 1ª volta */
+        /* $5DE2 bsr $3458 (ccr = 1) / bcs $5DEC: exits on the 1st loop */
         ga_stage_sound_cmd(m, 0xFF);              /* $5DEC/$5DF0 */
         m8_next(m);                               /* bra $5E0A */
         return;
@@ -612,7 +612,7 @@ static void m8_state5(GaMachine *m) {
     }
 }
 
-/* 6 ($5DF8): $C322 = $5A, fade para o preto ($3068) e som $E0. */
+/* 6 ($5DF8): $C322 = $5A, fade to black ($3068) and sound $E0. */
 static void m8_state6(GaMachine *m) {
     ga_write16(m, 0xFFC322, 0x005A);              /* $5DF8 */
     ga_fade_to_black(m);                          /* $5DFE bsr $3068 */
@@ -620,8 +620,8 @@ static void m8_state6(GaMachine *m) {
     m8_next(m);                                   /* $5E0A */
 }
 
-/* 7 ($5E14): espera $5A+1 quadros e grava $C172 = 0 direto (modo 0:
- * reinício pelo $CCE, sem passar pelo $C170). */
+/* 7 ($5E14): wait for $5A+1 frames and write $C172 = 0 directly (mode 0:
+ * restart via $CCE, without passing through $C170). */
 static void m8_state7(GaMachine *m) {
     if (!m8_tick(m))                              /* $5E14/$5E18 bcc $5E22 */
         return;
@@ -698,7 +698,7 @@ void ga_mode_score(GaMachine *m) {
     case 0x14: m8_state5(m); break;               /* $5AC4 -> $5D3E */
     case 0x18: m8_state6(m); break;               /* $5AC8 -> $5DF8 */
     case 0x1C: m8_state7(m); break;               /* $5ACC -> $5E14 */
-    default:   m->mode_unhandled |= 1u << 8; break;   /* índice fora da tabela */
+    default:   m->mode_unhandled |= 1u << 8; break;   /* index out of table */
     }
     /* $5AAE rts */
 }

@@ -14,8 +14,7 @@ static void audio_callback(void *user, Uint8 *stream, int len)
     a->last_len = (unsigned)len;
     if (a->have_format == AUDIO_F32SYS || a->have_format == AUDIO_F32LSB ||
         a->have_format == AUDIO_F32MSB) {
-        /* O callback recebe no formato REAL do dispositivo (quando não há
-         * conversão): 1 quadro = 2 floats = 8 bytes. */
+        /* The callback receives the device format as-is (when no conversion is applied): 1 frame = 2 floats = 8 bytes. */
         unsigned frames = (unsigned)(len / (2 * (int)sizeof(float)));
         unsigned i;
         for (i = 0; i < frames; i++) {
@@ -40,16 +39,16 @@ static void audio_callback(void *user, Uint8 *stream, int len)
         a->frames += frames;
         return;
     }
-    /* S16: 1 quadro = 2 shorts = 4 bytes */
+    /* S16: 1 frame = 2 shorts = 4 bytes */
     ga_audio_mix(a, (short *)stream, (unsigned)(len / (2 * (int)sizeof(short))));
 }
 
-/* Abre o dispositivo. O bug que deixava o jogo mudo: o SDL/WASAPI abria em
- * F32 e, com o callback pedindo S16, a camada de conversão pedia ~2x os
- * quadros do dispositivo (len = 3528 B a 100 Hz = 882 quadros por chamada) —
- * o anel esvaziava (46% de underruns) e saía silêncio picotado. Agora, se o
- * dispositivo abrir em F32, ele é reaberto pedindo F32 (sem conversão) e o
- * callback escreve float; o consumo volta a bater com a taxa real. */
+/* Opens the device. The bug that made the game mute: SDL/WASAPI opened in
+ * F32 and, with the callback requesting S16, the conversion layer requested ~2x the
+ * frames from the device (len = 3528 B at 100 Hz = 882 frames per call) —
+ * the ring emptied (46% of underruns) and produced choppy silence. Now, if the
+ * device opens in F32, it is reopened requesting F32 (without conversion) and the
+ * callback writes float; consumption matches the real rate again. */
 int ga_audio_open(GaAudio *a, unsigned sample_rate)
 {
     static const struct { unsigned rate; Uint16 fmt; } tries[] = {
@@ -87,8 +86,8 @@ int ga_audio_open(GaAudio *a, unsigned sample_rate)
                     rate, fmt, SDL_GetError());
             continue;
         }
-        /* Se o dispositivo abriu em F32 e pedimos S16, reabre em F32: sem a
-         * conversão o callback recebe o len certo (o dobro seria consumido). */
+        /* If the device opened in F32 and we request S16, it reopens in F32: without the
+         * conversion the callback receives the correct len (twice that would be consumed). */
         if (fmt == AUDIO_S16SYS &&
             (have.format == AUDIO_F32SYS || have.format == AUDIO_F32LSB ||
              have.format == AUDIO_F32MSB)) {
@@ -195,7 +194,7 @@ void ga_audio_mix(GaAudio *a, short *dst, unsigned frames)
     unsigned i;
 
     if (a->test_tone) {
-        /* Tom de 440 Hz: fase em 16.16 (avanço = 440 * 65536 / taxa). */
+        /* 440 Hz tone: phase at 16.16 (advance = 440 * 65536 / rate). */
         unsigned step = (unsigned)((440u * 65536u) / a->sample_rate);
         for (i = 0; i < frames; i++) {
             short s = (a->phase & 0x8000u) ? 6000 : (short)-6000;
@@ -210,7 +209,7 @@ void ga_audio_mix(GaAudio *a, short *dst, unsigned frames)
                 s = a->ring[a->rd];
                 a->rd = (a->rd + 1u) % GA_AUDIO_RING;
             } else {
-                a->underruns++;              /* ring vazio: saiu silêncio */
+                a->underruns++;              /* empty ring: silence output */
             }
             dst[2 * i] = s;
             dst[2 * i + 1] = s;

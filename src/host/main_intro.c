@@ -1,175 +1,174 @@
-/* main_intro.c — a INTRO ORIGINAL rodando a partir do código descompilado da ROM.
+/* main_intro.c — a ORIGINAL INTRO running from the disassembled ROM code.
  *
- * Diferente do recorte jogável (main_sdl.c), aqui não há lógica nossa: o
- * GaMachine executa as rotinas transliteradas de src/decomp (reset, init do
- * sistema, init do VDP, letreiro SEGA) e o host só faz o que o console faria:
+ * Unlike the playable cutout (main_sdl.c), there is no logic of our own here: the
+ * GaMachine executes the transliterated routines from src/decomp (reset, system init,
+ * VDP init, SEGA splash screen) and the host only does what the console would do:
  *
- *   - cada `ga_wait_vblank` do jogo vira um quadro apresentado (gancho
- *     `vblank_hook`), com a passagem de tempo normalizada em ~60 Hz;
- *   - o quadro é desenhado pelo modelo de VDP (src/core/vdp.c) lendo VRAM/CRAM/
- *     registradores do estado da máquina — o VDP do Mega Drive usa pixels de
- *     4bpp EMPACOTADOS (2 por byte), não bitplanes (isso é do Master System);
- *   - em `--dump`, salva BMPs por quadro para comparar com as capturas do
- *     gadump (o oráculo).
+ *   - each `ga_wait_vblank` in the game becomes a frame presented (hook
+ *     `vblank_hook`), with time passage normalized to ~60 Hz;
+ *   - the frame is drawn by the VDP model (src/core/vdp.c) reading VRAM/CRAM/
+ *     machine state registers — the Mega Drive VDP uses 4bpp PACKED pixels (2 per byte),
+ *     not bitplanes (that's the Master System);
+ *   - in `--dump`, saves BMPs per frame to compare with gadump captures (the oracle).
  *
- * Uso:
+ * Usage:
  *   goldenaxe_intro.exe [--rom rom/Golden_Axe.bin] [--scale 3]
  *   goldenaxe_intro.exe --dump build/evidencias/intro_%04d.bmp --every 10 --frames 300
  *   goldenaxe_intro.exe --state build/evidencias/estado --every 30 --frames 1050   (VRAM/CRAM/regs)
  *   goldenaxe_intro.exe [--hd-tex data/hd_tex] [--no-hd-tex]
- *     (pacote HD por cena; --no-hd-tex desliga texturas E fundo)
+ *     (HD package per scene; --no-hd-tex disables textures AND background)
  *   goldenaxe_intro.exe --hd-atlas <atlas.png> <keys.txt>
- *     (pacote-atlas: UM PNG em grade por cena; o port amostra direto do atlas,
- *      sem cortar em arquivos por tile. Fixo para todas as cenas; o fator é
- *      derivado do tamanho do PNG vs. a base 1x do keys.txt)
+ *     (atlas package: ONE PNG grid per scene; the port displays directly from the atlas,
+ *      without cutting into files per tile. Fixed for all scenes; the factor is
+ *      derived from the PNG size vs. the 1x base of keys.txt)
  *   goldenaxe_intro.exe [--hd-bg data/hd_bg] [--no-hd-bg] [--hd-bg-planes ab]
- *     (fundo em PNG único por cena: data/hd_bg/<cena>.png; sem a flag o host
- *      usa data/hd_bg automaticamente quando existir; --hd-bg-planes ab troca
- *      também o plano A, o padrão é só o B — o HUD do Stage 1 fica normal)
- *   F2 liga/desliga o HD em jogo (texturas + fundo); F3 só o fundo e F4 só as
- *     texturas. Desligar solta os pacotes (paridade com o console) e ligar de
- *     novo recarrega o pacote da cena atual; o estado aparece no console
- *     (`[hd] ...`) e num aviso no canto do quadro (e no menu F1).
- *   --hd-toggle-key T  tecla do HD (padrão F6; aceita F1..F12 ou uma letra)
- *   --hd-toggle-at Q   alterna o HD nos quadros Q (lista, ex.: "1200,2400");
- *                      hook de teste headless do F2 (mesmo caminho de código)
+ *     (background as a single PNG per scene: data/hd_bg/<scene>.png; without the flag the host
+ *      uses data/hd_bg automatically when it exists; --hd-bg-planes ab swaps
+ *      also plane A, the default is only B — the Stage 1 HUD stays normal)
+ *   F2 enables/disables HD in-game (textures + background); F3 only background and F4 only
+ *     textures. Disabling releases the packages (parity with the console) and enabling
+ *     again reloads the current scene package; the state appears in the console
+ *     (`[hd] ...`) and in a notice in the frame corner (and in the F1 menu).
+ *   --hd-toggle-key T  HD toggle key (default F6; accepts F1..F12 or a letter)
+ *   --hd-toggle-at Q   toggles HD at frames Q (list, e.g., "1200,2400");
+ *                      headless test hook for F2 (same code path)
  *   goldenaxe_intro.exe --dump-bg data/hd_bg --frames 4500
- *     (gera um PNG por cena a partir do estado do port, sem HUD/sprites)
+ *     (generates a PNG per scene from the port state, without HUD/sprites)
  *   goldenaxe_intro.exe --dump-cena <dir> --frames 700
- *     (CENARIO INTEIRO da cena numa imagem so: o plano B (o mundo do mapa
- *      $FF4000 + tabela de blocos $C214) como fundo e o plano A (HUD/letreiro)
- *      por cima, na extensao total do mapa — <cena>_cena.png 1x + _2x/_4x
- *      nearest + <cena>_A.png/_B.png separados + README_cena.txt. E' o
- *      "inteiro" ao lado da FOLHA de tiles do --dump-atlas; edite/upscale um
- *      PNG so no Gigapixel. Alias: --dump-mapa)
+ *     (ENTIRE SCENARIO of the scene in a single image: plane B (the map world
+ *      $FF4000 + block table $C214) as background and plane A (HUD/splash) on
+ *      top, over the full map extent — <scene>_scene.png 1x + _2x/_4x
+ *      nearest + <scene>_A.png/_B.png separate + README_scene.txt. It's the
+ *      "whole" next to the --dump-atlas TILE SHEET; edit/upscale a
+ *      single PNG only in Gigapixel. Alias: --dump-map)
  *   goldenaxe_intro.exe --dump-chars data/hd_tex/chars --frames 4000
- *     (sprites dos atores do Stage 1: jogador, inimigos e efeitos)
+ *     (sprites of Stage 1 actors: player, enemies, and effects)
  *   goldenaxe_intro.exe --dump-magic data/hd_tex/chars --frames 5400
- *     (sprites + padrões de plano da janela; reenche a barra de magia para o
- *      A soltar a magia do nível em --magic N (padrão 4) e o personagem pode
- *      ser forçado com --char N (0=Ax, 1=Tyris, 2=Gilius); só valem no dump)
+ *     (sprites + window plane patterns; refills the magic bar for the
+ *      A to release the level magic in --magic N (default 4) and the character can
+ *      be forced with --char N (0=Ax, 1=Tyris, 2=Gilius); only valid in dump)
  *   goldenaxe_intro.exe --dump-atlas build/evidencias/meu_atlas --frames 1200
- *     (monta <cena>_atlas.png + <cena>_atlas_4x.png + <cena>_atlas_keys.txt +
- *      README direto das chaves coletadas na VRAM, sem gravar os PNGs 8x8 por
- *      tile; edite/upscale UM PNG e use --hd-atlas)
+ *     (builds <scene>_atlas.png + <scene>_atlas_4x.png + <scene>_atlas_keys.txt +
+ *      README directly from keys collected in VRAM, without saving 8x8 PNGs per
+ *      tile; edit/upscale ONE PNG and use --hd-atlas)
  *   goldenaxe_intro.exe --dump-tiles <dir> --frames 1200
- *     (modo antigo: além do atlas, grava <dir>/<cena>/ com os PNGs 8x8)
+ *     (old mode: besides the atlas, saves <dir>/<scene>/ with 8x8 PNGs)
  *   goldenaxe_intro.exe --dump-sprites build/sprites_dump --frames 4200
- *     (SPRITE INTEIRO: junta os sprites da SAT do MESMO ator no Stage 1 e grava
- *      a figura completa na pose — <personagem>_a<acao>_q<quadro>_<arte>.png +
- *      .json com os tiles {x,y,padrao,pal,flip,hash} + keys.txt + README. O
- *      agrupamento é pelo rastro da emissão da SAT (o objeto que escreveu a
- *      célula) + corte fino pixel a pixel: a figura sai sem ilhas de OUTRO
- *      ator. A árvore é POR PERSONAGEM: ax/, tyris/, gilius/, inimigos/ e hud/,
- *      cada uma com keys.txt/README. Edite/upscale o PNG inteiro (qualquer
- *      fator inteiro) e recorte de volta com
- *      `build/ferramentas/sprite_split <pasta> <saida>` — a saída é um pacote
- *      HD pronto. --char N (0=Ax..) força o personagem; sem ele o roteiro do
- *      dump usa o Ax. Ver data/mods/sprites/README.md e docs/MODS-TEXTURAS.md
- *      §"sprite inteiro")
+ *     (FULL SPRITE: joins sprites from the SAT of the SAME actor in Stage 1 and saves
+ *      the complete figure in the pose — <character>_a<action>_q<frame>_<art>.png +
+ *      .json with tiles {x,y,pattern,pal,flip,hash} + keys.txt + README. The
+ *      grouping is by the trail of SAT emission (the object that wrote the
+ *      cell) + fine pixel-to-pixel cut: the figure comes out without islands of ANOTHER
+ *      actor. The tree is PER CHARACTER: ax/, tyris/, gilius/, enemies/ and hud/,
+ *      each with keys.txt/README. Edit/upscale the whole PNG (any
+ *      integer factor) and cut back with
+ *      `build/ferramentas/sprite_split <folder> <output>` — the output is a
+ *      ready HD package. --char N (0=Ax..) forces the character; without it the dump
+ *      script uses Ax. See data/mods/sprites/README.md and docs/MODS-TEXTURAS.md
+ *      §"full sprite")
  *   goldenaxe_intro.exe --hd-tex data/dump_stage1/sprites --hd-char auto
- *     (CARREGA O CONJUNTO DO PERSONAGEM: a pasta base tem ax/tyris/gilius +
- *      inimigos/ + hud/; `auto` segue a seleção do jogo ($FE83), 0/1/2 fixa.
- *      Troca sozinho quando a seleção muda e nunca mistura personagens; sem
- *      --hd-tex tenta data/dump_stage1/sprites. `--hd-tex <base>/tyris` fixa
- *      um personagem sem --hd-char)
+ *     (LOADS THE CHARACTER SET: the base folder has ax/tyris/gilius +
+ *      enemies/ + hud/; `auto` follows the game selection ($FE83), 0/1/2 fixed.
+ *      Swaps automatically when selection changes and never mixes characters; without
+ *      --hd-tex tries data/dump_stage1/sprites. `--hd-tex <base>/tyris` fixes
+ *      a character without --hd-char)
  *   goldenaxe_intro.exe --dump-sprites-cena <dir> --frames 5400
- *     (como --dump-sprites, mas UMA SUBPASTA POR CENA: <dir>/title,
- *      <dir>/select, <dir>/stage1, <dir>/stage2 — dentro de cada uma a árvore
- *      por ator (ax/tyris/...); a janela abre/fecha na troca de cena e o
- *      keys.txt/README.txt são de cada subpasta; poses repetidas de rodadas
- *      anteriores são puladas. É o modo do --dump-all)
- *   --stage-wave "N@Q,..."  (só no dump) força a onda N do Stage 1 (0..8) no
- *     quadro Q da cena, pelo caminho real ($C26E = entrada do script $379E2,
- *     $C210/$C21E = câmera/hscroll do gatilho): 3/5 = canhão $1E (+projétil
- *     $1D), 4 = montaria $46+$4F e 8 = os dois brutamontes verdes $3F (o
- *     $37/$31/$4F da mesma onda são limpos 150 quadros depois para o chefe
- *     avançar). O Q conta do 1º VBlank do Stage 1; use Q > ~1600 (depois do
- *     letreiro). Ex.: --stage-wave "4@2600,8@3800".
- *   --sprites-frames N  (só no dump) janela de coleta do --dump-sprites
- *     (padrão 2500; no modo por cena, 900/4400) — sessões longas que chegam
- *     às ondas do fim do Stage 1.
- *   --script "..."      roteiro de input por quadro (ex.:
- *     "start@430x10;right@1100x600"). Além dos botões (up/down/left/right/b/
- *     c/a/start) há tokens de TESTE do dump, sem efeito na jogabilidade:
- *       hurt@Q       injeta um golpe leve no P1 pelo caminho real ($6BE6) ->
- *                    estado $4C (recuo de dano);
- *       hurtfall@Q   golpe pesado (ação $03) -> estado $48 (queda) -> $54;
- *       kill@QxN     deixa o inimigo vivo mais próximo com 1 de vida e cola o
- *                    P1 nele (com B em pulsos) para o golpe matar;
- *       mount@QxN    cola o P1 na montaria $D400/$D480 para o $7902 montar.
- *     É o que permite o dump capturar as poses de dano/queda, a morte dos
- *     inimigos e a montaria (ver tools\dump_tudo.ps1).
- *   --tex-frames N      (só no dump) atrasa o despejo do --dump-tex/--dump-atlas
- *     para N quadros depois de entrar na cena (padrão 400 no Stage 1), pegando
- *     a arte de um quadro de jogo (inimigos/magia) em vez do letreiro.
+ *     (like --dump-sprites, but ONE SUBFOLDER PER SCENE: <dir>/title,
+ *      <dir>/select, <dir>/stage1, <dir>/stage2 — inside each one the tree
+ *      per actor (ax/tyris/...); the window opens/closes on scene change and the
+ *      keys.txt/README.txt are per subfolder; repeated poses from previous
+ *      runs are skipped. It's the --dump-all mode)
+ *   --stage-wave "N@Q,..."  (dump only) forces wave N of Stage 1 (0..8) at
+ *     frame Q of the scene, via the real path ($C26E = script entry $379E2,
+ *     $C210/$C21E = camera/hscroll of the trigger): 3/5 = cannon $1E (+projectile
+ *     $1D), 4 = mount $46+$4F and 8 = the two green brutes $3F (the
+ *     $37/$31/$4F of the same wave are cleaned 150 frames later for the boss
+ *     to advance). Q counts from the 1st VBlank of Stage 1; use Q > ~1600 (after
+ *     the splash). Ex.: --stage-wave "4@2600,8@3800".
+ *   --sprites-frames N  (dump only) collection window for --dump-sprites
+ *     (default 2500; in per-scene mode, 900/4400) — long sessions that reach
+ *     the end waves of Stage 1.
+ *   --script "..."      input script per frame (e.g.:
+ *     "start@430x10;right@1100x600"). Besides buttons (up/down/left/right/b/
+ *     c/a/start) there are DUMP TEST tokens, with no effect on gameplay:
+ *       hurt@Q       injects a light hit on P1 via the real path ($6BE6) ->
+ *                    state $4C (damage recoil);
+ *       hurtfall@Q   heavy hit (action $03) -> state $48 (fall) -> $54;
+ *       kill@QxN     leaves the nearest enemy alive with 1 HP and sticks P1
+ *                    to it (with B in pulses) for the hit to kill;
+ *       mount@QxN    sticks P1 to mount $D400/$D480 for $7902 to mount.
+ *     This allows the dump to capture damage/fall poses, enemy deaths, and
+ *     the mount (see tools\dump_tudo.ps1).
+ *   --tex-frames N      (dump only) delays the dump of --dump-tex/--dump-atlas
+ *     for N frames after entering the scene (default 400 in Stage 1), grabbing
+ *     the art from a game frame (enemies/magic) instead of the splash.
  *   goldenaxe_intro.exe --start-scene 1 --frames 3000
- *     (entra DIRETO na cena pedida do modo 3: 0 = Stage 1, 1 = Stage 2, ...;
- *      útil para dump/teste. --char N já grava $FE83 e --magic N a barra)
+ *     (enters DIRECTLY into the requested scene of mode 3: 0 = Stage 1, 1 = Stage 2, ...;
+ *      useful for dump/testing. --char N already saves $FE83 and --magic N the bar)
  *   goldenaxe_intro.exe --dump-all <dir>
- *     (PACOTE COMPLETO: roda o próprio exe em 6 sessões roteirizadas —
- *      title/select/Stage 1 com Ax/Tyris/Gilius e Stage 2 com os 3 — mais 2
- *      sessões de atlas, e no fim monta fundo/<cena>_1x/2x/4x/8x.png,
- *      sprites/<cena>/, atlas/<cena>_atlas*.png e magia/<cena>_<char>/, com
- *      README.md e INDICE.txt. Ver docs/MODS-UPSCALE.md §"dump completo")
+ *     (COMPLETE PACKAGE: runs the exe itself in 6 scripted sessions —
+ *      title/select/Stage 1 with Ax/Tyris/Gilius and Stage 2 with the 3 — plus 2
+ *      atlas sessions, and at the end builds background/<scene>_1x/2x/4x/8x.png,
+ *      sprites/<scene>/, atlas/<scene>_atlas*.png and magic/<scene>_<char>/, with
+ *      README.md and INDICE.txt. See docs/MODS-UPSCALE.md §"full dump")
  *
- * Áudio (ver ga_audio.h):
- *   --audio-test     abre o dispositivo e roda o jogo (modo dump) provando
- *                    ponta a ponta: callback consumindo, pico audível e
- *                    escritas no YM2612/PSG; termina com PASSOU/FALHOU.
- *                    Sem --frames roda 3000 quadros (chega à música).
- *   --audio-wav F    grava o que o núcleo produziu em WAV 16-bit mono
- *                    (prova offline; funciona sem dispositivo).
- *   --audio-gain G   ganho mestre (padrão 1.0; ex.: 1.5 = +3,5 dB).
- *   --bench          roda headless (como --dump) e imprime no fim o custo por
- *                    quadro da CENA DE JOGO (onde a neblina aparece): total,
- *                    render, fumaça e som em ms/quadro + pico. É a régua do
- *                    desempenho do mod (ver docs/MODS-FUMACA.md §4).
+ * Audio (see ga_audio.h):
+ *   --audio-test     opens the device and runs the game (dump mode) proving
+ *                    end-to-end: callback consuming, audible peak and
+ *                    writes to YM2612/PSG; ends with PASSED/FAILED.
+ *                    Without --frames runs 3000 frames (reaches the music).
+ *   --audio-wav F    records what the core produced in 16-bit mono WAV
+ *                    (offline proof; works without device).
+ *   --audio-gain G   master gain (default 1.0; e.g., 1.5 = +3.5 dB).
+ *   --bench          runs headless (like --dump) and prints at the end the cost per
+ *                    frame of the GAME SCENE (where the fog appears): total,
+ *                    render, smoke and sound in ms/frame + peak. It's the ruler of
+ *                    mod performance (see docs/MODS-FUMACA.md §4).
  *
- * Vídeo (ver docs/MODS-VIDEO.md):
- *   --scale N        escala da janela e do render (1..6; padrão 3). Com o
- *                    fundo HD, N = fator do PNG = 1:1 (0 px); N < fator =
- *                    box average; no `--dump` sem --scale o render fica 1x
- *                    (as provas antigas continuam valendo).
- *   --bg-nearest     força nearest no fundo HD (sem box average) — A/B da prova
- *   --hd-nearest     força nearest nas TEXTURAS HD (tiles/atlas/sprites) em vez
- *                    do box average quando a saída é menor que o fator — o
- *                    mesmo A/B no caminho dos sprites (ver docs/MODS-TEXTURAS.md)
- *   --fullscreen     abre em tela cheia (F11/Alt+Enter alterna em jogo)
- *   --wide PX        largura do quadro: 320 (console), 384, 400, 480... até
- *                    512; aceita também os apelidos de aspecto "4:3" (320),
- *                    "16:9" (400) e "16:10" (360) — a largura sai da altura
- *                    224 arredondada para múltiplo de 8. Mostra o mundo além
- *                    dos 320 px do VDP, com o quadro do console centrado (o
- *                    miolo de 320 px fica idêntico ao modo normal).
- *   --stretch        escala fracionária para preencher (padrão: escala inteira
- *                    com letterbox/pillarbox)
- *   --menu           abre o menu de vídeo já no primeiro quadro
- *   F1               abre/fecha o menu de vídeo (fonte bitmap embutida):
- *                    setas mudam, ENTER aplica/fecha, ESC fecha.
- *                    Além de resolução/aspecto/HD, o menu tem a fumaça
- *                    (modo, intensidade 0..200 e camada da neblina): ←/→
- *                    mudam (intensidade passo 10; Home/End = 0/200) e o valor
- *                    vale na hora, salvo no goldenaxe.cfg.
- *                    A última linha do menu mostra o estado do HD (F2/F3/F4).
- *   --menu-key-at "Q:tecla,..."  injeta teclas do menu (up/down/left/right/
- *                    home/end/enter/esc) nos quadros Q — prova headless do F1
- *                    (mesmo menu_key/menu_change da tecla).
+ * Video (see docs/MODS-VIDEO.md):
+ *   --scale N        window and render scale (1..6; default 3). With HD
+ *                    background, N = PNG factor = 1:1 (0 px); N < factor =
+ *                    box average; in `--dump` without --scale the render stays 1x
+ *                    (old proofs still valid).
+ *   --bg-nearest     forces nearest on HD background (no box average) — A/B of the proof
+ *   --hd-nearest     forces nearest on HD TEXTURES (tiles/atlas/sprites) instead
+ *                    of box average when output is smaller than the factor — the
+ *                    same A/B on the sprite path (see docs/MODS-TEXTURAS.md)
+ *   --fullscreen     opens in fullscreen (F11/Alt+Enter toggles in-game)
+ *   --wide PX        frame width: 320 (console), 384, 400, 480... up to
+ *                    512; also accepts "4:3" (320), "16:9" (400) and "16:10" (360)
+ *                    aspect aliases — width comes from height 224 rounded to multiple of 8.
+ *                    Shows the world beyond the 320 px of the VDP, with the console
+ *                    frame centered (the 320 px core stays identical to normal mode).
+ *   --stretch        fractional scale to fill (default: integer scale
+ *                    with letterbox/pillarbox)
+ *   --menu           opens the video menu already on the first frame
+ *   F1               opens/closes the video menu (embedded bitmap font):
+ *                    arrows change, ENTER applies/closes, ESC closes.
+ *                    Besides resolution/aspect/HD, the menu has the smoke
+ *                    (mode, intensity 0..200 and fog layer): ←/→
+ *                    change (intensity step 10; Home/End = 0/200) and the value
+ *                    is immediate, saved in goldenaxe.cfg.
+ *                    The last line of the menu shows the HD state (F2/F3/F4).
+ *   --menu-key-at "Q:key,..."  injects menu keys (up/down/left/right/
+ *                    home/end/enter/esc) at frames Q — headless proof for F1
+ *                    (same menu_key/menu_change for the key).
  *
- * Configuração persistente (`goldenaxe.cfg`, na pasta de onde o exe roda):
- *   As opções do menu F1 (escala da janela, tela cheia, aspecto, escala
- *   inteira), os toggles F2/F3/F4 (HD texturas/fundo), o filtro do fundo
- *   (--bg-nearest), os planos do fundo (--hd-bg-planes), o ganho do áudio
- *   (--audio-gain) e a tecla do F2 (--hd-toggle-key) são gravados ao mudar e
- *   lidos no boot — o jogo reabre como o usuário deixou. Precedência:
- *   linha de comando > arquivo > padrões. Apague o arquivo para resetar.
- *   `--cfg ARQ` usa outro arquivo; `--no-cfg` ignora e não grava;
- *   `--cfg-save` grava as flags efetivas e sai (não abre o jogo).
+ * Persistent configuration (`goldenaxe.cfg`, in the folder where the exe runs):
+ *   The F1 menu options (window scale, fullscreen, aspect, integer scale),
+ *   the F2/F3/F4 toggles (HD textures/background), the background filter
+ *   (--bg-nearest), the background planes (--hd-bg-planes), the audio gain
+ *   (--audio-gain) and the F2 key (--hd-toggle-key) are saved on change and
+ *   read on boot — the game reopens as the user left it. Precedence:
+ *   command line > file > defaults. Delete the file to reset.
+ *   `--cfg ARQ` uses another file; `--no-cfg` ignores and doesn't save;
+ *   `--cfg-save` saves the effective flags and exits (doesn't open the game).
  */
 #include <math.h>
 #include <SDL.h>
 #include "../core/objhd.h"
 #include "ga_menu.h"
+#include "ga_update.h"
 #include <sys/stat.h>
 #include <dirent.h>
 #include <stdint.h>
@@ -199,15 +198,15 @@
 
 #define SCR_W 320
 #define SCR_H 224
-#define FB_MAX_W 512                 /* --wide máximo (o plano tem 512 px)   */
-#define MAX_RENDER_SCALE 6           /* --scale/janela máxima (1920x1344)    */
+#define FB_MAX_W 512                 /* --wide maximum (the plane has 512 px)   */
+#define MAX_RENDER_SCALE 6           /* --scale/window maximum (1920x1344)    */
 #define MAX_EVENTS 128
 #define SAVE_SLOTS 5
 #define SAVE_THUMB_W 112
 #define SAVE_THUMB_H 72
-/* `special`: 0 = botão; 1 = hurt; 2 = hurtfall; 3 = kill; 4 = mount.
- * Os tokens especiais do --script são hooks de teste do dump (ver
- * script_specials) e não mudam a jogabilidade. */
+/* `special`: 0 = button; 1 = hurt; 2 = hurtfall; 3 = kill; 4 = mount.
+ * The special tokens of --script are test hooks of the dump (see
+ * script_specials) and do not change gameplay. */
 typedef struct InputEvent {
     int at, dur;
     u8  mask;
@@ -222,16 +221,16 @@ typedef struct SaveHeader {
 
 typedef struct IntroHost {
     Vdp      vdp;
-    GaMachine *mach;     /* máquina do jogo (para o wide do spawn/câmera)   */
+    GaMachine *mach;     /* game machine (for the wide of spawn/camera)   */
     uint32_t *fb;        /* framebuffer base_w*render_scale x SCR_H*render_scale */
     size_t   fb_pixels;  /* capacidade de `fb` (em pixels)                  */
-    int  render_scale;   /* escala do render (1 = quadro do console)        */
-    int  base_w;         /* largura do quadro do jogo (320 + wide)          */
+    int  render_scale;   /* render scale (1 = console frame)        */
+    int  base_w;         /* frame width of the game (320 + wide)          */
     SDL_Window   *win;
     SDL_Renderer *ren;
     SDL_Texture  *tex;
     int  scale;
-    int  scale_set;      /* 1 = --scale veio explícito (define o dump)      */
+    int  scale_set;      /* 1 = --scale came explicit (defines the dump)      */
     int  dump;
     const char *dump_prefix;
     int  every;
@@ -244,60 +243,60 @@ typedef struct IntroHost {
     int  state_preview_ok;
     u32  state_preview[SAVE_THUMB_W * SAVE_THUMB_H];
     int  no_window;
-    const char *state_prefix;   /* --state: despeja VRAM/CRAM/VSRAM/regs do quadro vivo */
+    const char *state_prefix;   /* --state: dumps VRAM/CRAM/VSRAM/regs of the live frame */
     const char *state_dir;      /* --state-dir: entra no estado cru do harness de paridade */
     Uint32 next_ms;
     GaAudio audio;
     int  audio_test;
     int  audio_gain;             /* --audio-gain: ganho mestre (Q8)            */
-    const char *audio_wav;       /* --audio-wav: grava o que o núcleo produziu */
+    const char *audio_wav;       /* --audio-wav: records what the core produced */
     FILE *audio_wav_f;
     unsigned long long audio_wav_samples;
-    const char *ym_log;          /* --ym-log: log de escritas YM/PSG (oráculo) */
-    u32  snd_seen;       /* comandos de som já entregues ao dispositivo */
+    const char *ym_log;          /* --ym-log: log of YM/PSG writes (oracle) */
+    u32  snd_seen;       /* sound commands already delivered to the device */
     GaSound sound;       /* Z80 + YM2612 + PSG (driver da ROM)          */
-    int  sound_on;       /* 1 = roda o núcleo de som                    */
+    int  sound_on;       /* 1 = runs the sound core                    */
     double t_sound, t_push, t_step;
     InputEvent ev[MAX_EVENTS];
     int  ev_count;       /* --script: roteiro de input (vazio = dump_buttons) */
     const char *hd_tex_dir;    /* --hd-tex: pasta de cena ou pasta-pai       */
     const char *hd_tex_base;   /* pasta-pai do pacote por cena (title/...)   */
-    int  hd_tex_fixed;         /* 1 = --hd-tex fixou uma cena (não troca)    */
+    int  hd_tex_fixed;         /* 1 = --hd-tex fixed a scene (does not swap)    */
     int  no_hd_tex;            /* --no-hd-tex: estado inicial do pacote OFF  */
     const char *hd_tex_scene;  /* cena do pacote carregado no momento        */
     int  hd_char;              /* --hd-char: -1 off, 0..2 fixo, 3 auto       */
     const char *hd_atlas_png;  /* --hd-atlas: PNG do atlas (pacote fixo)     */
     const char *hd_atlas_keys; /* --hd-atlas: keys.txt do atlas              */
-    int  hd_atlas_fixed;       /* 1 = --hd-atlas deu arquivos (não troca)    */
+    int  hd_atlas_fixed;       /* 1 = --hd-atlas gave files (does not swap)    */
     const char *dump_atlas_dir;/* --dump-atlas: pasta do atlas gerado        */
     int  dump_atlas;           /* 1 = monta o atlas no fim do dump           */
-    int  dump_tiles;           /* --dump-tiles: modo antigo (PNGs 8x8 + atlas
-                                * montado do disco); sem ele o atlas sai
-                                * direto da VRAM (sem a pasta <cena>/)      */
-    int  atlas_readme_done;    /* README do --dump-atlas já escrito          */
+    int  dump_tiles;           /* --dump-tiles: old mode (PNGs 8x8 + atlas
+                                * built from disk); without it the atlas comes
+                                * directly from VRAM (without the <scene>/ folder)      */
+    int  atlas_readme_done;    /* README of --dump-atlas already written          */
     const char *dump_tex_dir;  /* --dump-tex: grava as texturas vistas      */
     const char *tex_scene;     /* subpasta do despejo (title/select/stage1) */
-    int  dump_tex_frames;      /* quadros restantes até despejar as chaves  */
-    const char *dump_chars_dir;/* --dump-chars: PNGs dos sprites dos atores  */
-    int  chars_frames;         /* quadros restantes até despejar os chars   */
-    int  dump_magic;           /* --dump-magic: coleta com a barra cheia     */
+    int  dump_tex_frames;      /* remaining frames until dumping the keys  */
+    const char *dump_chars_dir;/* --dump-chars: PNGs of the sprites of the actors  */
+    int  chars_frames;         /* remaining frames until dumping chars   */
+    int  dump_magic;           /* --dump-magic: collects with full bar     */
     int  char_force;           /* --char: personagem 0..2 no select (-1 off) */
     int  magic_force;          /* --magic: barra de magia 1..9 (0 = off)     */
     int  sprites_frames_arg;   /* --sprites-frames: janela do --dump-sprites */
     int  tex_frames_arg;       /* --tex-frames: janela do --dump-tex/atlas   */
 
-    /* --stage-wave "N@Q,...": hook de teste do dump (ver o cabeçalho). Força
-     * a onda N do Stage 1 no quadro Q da cena pelo gatilho real do script. */
+    /* --stage-wave "N@Q,...": test hook for dump (see header). Forces
+     * Stage 1 wave N in scene frame Q via the script's real trigger. */
     struct { int wave, at, fired, post; } stage_wave[16];
     int  stage_wave_n;
-    int  stage_start_count;    /* 1º VBlank do Stage 1 (0 = ainda não entrou) */
+    int  stage_start_count;    /* 1st VBlank of Stage 1 (0 = not entered yet) */
     u32  stage_wave_base;      /* $C26E inicial da cena carregada */
     int  dump_hud;             /* plano A (HUD/textos/efeitos), PNG + JSON */
     uint32_t hud_sig[8192];
     int hud_sig_n, hud_count;
 
-    /* --dump-sprites: o sprite INTEIRO (SAT) montado num PNG + .json por
-     * pose, para editar/upscalar no Gigapixel. Ver dump_sprites_frame. */
+    /* --dump-sprites: the ENTIRE sprite (SAT) assembled into a PNG + .json per
+     * pose, for editing/upscaling in Gigapixel. See dump_sprites_frame. */
     const char *dump_sprites_dir;
     int  sprites_frames;       /* quadros restantes da janela de coleta      */
     int  sprites_count;        /* sprites gravados na pasta                  */
@@ -307,9 +306,9 @@ typedef struct IntroHost {
     FILE *sprites_sub_keys[8];
     char sprites_sub_names[8][24];
     int  sprites_sub_n;
-    uint32_t sprites_sig[4096];/* assinaturas de conteúdo (dedup)            */
+    uint32_t sprites_sig[4096];/* content signatures (dedup)            */
     int  sprites_sig_n;
-    uint32_t sprites_prev[256];/* assinaturas do quadro anterior (estável)   */
+    uint32_t sprites_prev[256];/* signatures of the previous frame (stable)   */
     int  sprites_prev_n;
     int  dump_sprites_cena;    /* 1 = --dump-sprites-cena: subpasta por cena  */
     const char *sprites_dir;   /* pasta EFETIVA da janela aberta             */
@@ -318,24 +317,24 @@ typedef struct IntroHost {
     char sprites_run_names[1024][80]; /* nomes relativos desta rodada        */
     int  sprites_run_n;
 
-    /* --start-scene: pula direto para uma cena do modo 3 (0=Stage 1, 1=Stage 2)
-     * — útil para o dump sem passar por letreiro/título/seleção. */
+    /* --start-scene: jumps directly to a scene in mode 3 (0=Stage 1, 1=Stage 2)
+     * — useful for dump without passing through intro/title/selection. */
     int  start_scene;
     int  start_scene_set;
 
-    /* --dump-all: pacote completo; o processo pai orquestra sessões do próprio
-     * exe (subprocessos) e no fim escreve README.md/INDICE.txt. */
+    /* --dump-all: complete package; the parent process orchestrates sessions of its own
+     * exe (subprocesses) and finally writes README.md/INDICE.txt. */
     const char *dump_all_dir;
 
-    /* fundo em PNG único por cena (data/hd_bg/<cena>.png) */
-    const char *hd_bg_dir;     /* --hd-bg: pasta do fundo (ou PNG fixo)      */
+    /* single PNG background per scene (data/hd_bg/<scene>.png) */
+    const char *hd_bg_dir;     /* --hd-bg: background folder (or fixed PNG)      */
     /* imagem HD inteira por objeto (src/core/objhd.c) */
     ObjHd      *objhd;         /* pacote carregado (NULL = desligado)         */
-    const char *hd_obj_dir;    /* --hd-obj: pasta (padrão data/hdobj)         */
+    const char *hd_obj_dir;    /* --hd-obj: folder (default data/hdobj)         */
     int         no_hd_obj;     /* --no-hd-obj                                 */
     uint16_t   *bg_ref;        /* <cena>.ref: palavras do trecho da arte HD   */
     int         bg_ref_w, bg_ref_h;
-    /* variantes de fundo por TRECHO do mapa (<cena>.png + <cena>_*.png, cada um com .ref) */
+    /* background variants by MAP SECTION (<scene>.png + <scene>_*.png, each with .ref) */
     char        var_scene[16];
     int         nvar, cur_var;
     char        var_path[24][1100];
@@ -345,51 +344,51 @@ typedef struct IntroHost {
     int         menu_mode;
     int         menu_idioma;
     int         hd_render_scale;
-    int         menu_heroi_sel;  /* Início = Título: cursor da seleção (1..3), 0 = nada */
-    int         menu_sel_q;      /* quadros na tela de seleção                        */     /* menu de abertura: 0 auto, 1 --menu, -1 --no-menu */
+    int         menu_heroi_sel;  /* Start = Title: selection cursor (1..3), 0 = nothing */
+    int         menu_sel_q;      /* frames in the selection screen                        */     /* menu de abertura: 0 auto, 1 --menu, -1 --no-menu */
     const char *dump_obj_dir;  /* --dump-obj: grava as formas 1x por objeto   */
-    ObjHd      *objdump;       /* registro das formas já gravadas             */
-    int  hd_bg_fixed;          /* 1 = --hd-bg apontou um PNG (não troca)     */
-    int  hd_bg_planes;         /* --hd-bg-planes: bit0 = A, bit1 = B (padrão 2) */
-    int  no_hd_bg;             /* --no-hd-bg: estado inicial do fundo OFF    */
-    int  bg_nearest;           /* --bg-nearest: força nearest (A/B da prova) */
+    ObjHd      *objdump;       /* record of already saved shapes             */
+    int  hd_bg_fixed;          /* 1 = --hd-bg pointed to a PNG (no swap)     */
+    int  hd_bg_planes;         /* --hd-bg-planes: bit0 = A, bit1 = B (default 2) */
+    int  no_hd_bg;             /* --no-hd-bg: initial background state OFF    */
+    int  bg_nearest;           /* --bg-nearest: forces nearest (A/B of the test) */
     int  hd_nearest;           /* --hd-nearest: nearest nos tiles/atlas/sprites */
-    const char *hd_bg_scene;   /* cena do fundo carregado no momento         */
-    const char *dump_bg_dir;   /* --dump-bg: grava o fundo de cada cena      */
+    const char *hd_bg_scene;   /* background scene loaded at the moment       */
+    const char *dump_bg_dir;   /* --dump-bg: saves the background for each scene      */
     const char *bg_scene;      /* cena do despejo (title/select/stage1)      */
-    int  dump_bg_frames;       /* quadros restantes até despejar o fundo     */
+    int  dump_bg_frames;       /* frames remaining until background dump      */
     const char *dump_cena_dir; /* --dump-cena/--dump-mapa: cena inteira A+B  */
     const char *cena_scene;    /* cena do despejo da cena inteira            */
-    int  dump_cena_frames;     /* quadros restantes até despejar a cena      */
-    int  cena_readme_done;     /* README_cena.txt já escrito                 */
+    int  dump_cena_frames;     /* frames remaining until scene dump          */
+    int  cena_readme_done;     /* README_scene.txt already written           */
     const uint8_t *rom;        /* ROM carregada (mapa/tabela de blocos)      */
     long rom_size;
 
-    /* vídeo: menu de resolução, tela cheia, widescreen e escala */
+    /* video: resolution menu, fullscreen, widescreen and scale */
     int  fullscreen;           /* --fullscreen / F11                         */
-    int  integer_scale;        /* 1 = escala inteira + letterbox (padrão)    */
-    int  wide;                 /* px extras além dos 320 (0/64/80/160)       */
-    int  menu_on;              /* F1: menu de vídeo aberto                   */
+    int  integer_scale;        /* 1 = full scale + letterbox (default)       */
+    int  wide;                 /* extra pixels beyond 320 (0/64/80/160)     */
+    int  menu_on;              /* F1: video menu open                        */
     int  menu_sel;             /* item selecionado                           */
     int  win_w, win_h;         /* tamanho atual da janela (cliente)          */
 
-    /* liga/desliga o HD em tempo de execução (F2/F3/F4) */
+    /* enables/disables HD at runtime (F2/F3/F4) */
     int  hd_tex_on;            /* 1 = pacote de texturas ativo               */
-    int  hd_bg_on;             /* 1 = fundo em PNG ativo                     */
-    int  hd_notice_frames;     /* quadros restantes do aviso na tela         */
+    int  hd_bg_on;             /* 1 = active PNG background                  */
+    int  hd_notice_frames;     /* frames remaining of the on-screen notice   */
     char hd_notice[32];        /* texto do aviso ("HD: OFF")                 */
-    SDL_Keycode hd_key;        /* --hd-toggle-key (padrão F6)                */
+    SDL_Keycode hd_key;        /* --hd-toggle-key (default F6)               */
     char hd_key_name[16];      /* nome da tecla (mostrado no menu F1)        */
     int  hd_toggle_at[32];     /* --hd-toggle-at: quadros da prova headless  */
     int  hd_toggle_n, hd_toggle_i;
 
     /* configuracoes persistentes (goldenaxe.cfg; ver README secao 8) */
-    int  cfg_enabled;          /* 0 = --no-cfg: nao le e nao grava            */
+    int  cfg_enabled;          /* 0 = --no-cfg: does not read or write       */
     int  cfg_exit_save;        /* --cfg-save: grava o efetivo e sai           */
     const char *cfg_path;      /* --cfg: arquivo (padrao goldenaxe.cfg)       */
-    int  cfg_dirty;            /* mudou em jogo: grava no fechamento          */
+    int  cfg_dirty;            /* changed in game: writes on close           */
 
-    /* fumaça/poeira/neblina (mod; ver docs/MODS-FUMACA.md) */
+    /* smoke/dust/fog (mod; see docs/MODS-SMOKE.md) */
     GaSmoke *smoke;
     int  smoke_mode;           /* bits GA_SMOKE_* (0 = desligado)             */
     int  smoke_intensity;      /* % (0..200; 100 = padrao)                    */
@@ -400,7 +399,7 @@ typedef struct IntroHost {
     char smoke_dir_buf[1024];  /* copia da pasta vinda do cfg                 */
     int  smoke_toggle_at[32];  /* --smoke-toggle-at: prova headless do F5     */
     int  smoke_toggle_n, smoke_toggle_i;
-    int  menu_key_at[64];      /* --menu-key-at: quadros das teclas do menu   */
+    int  menu_key_at[64];      /* --menu-key-at: menu key frames   */
     SDL_Keycode menu_key_sym[64]; /* teclas injetadas no menu F1             */
     int  menu_key_n, menu_key_i;
     int  smoke_log;            /* --smoke-log: estatisticas no fim            */
@@ -408,38 +407,38 @@ typedef struct IntroHost {
     int  smoke_magic_window;   /* quadros restantes da janela da magia        */
     double t_smoke;            /* tempo acumulado do ga_smoke_frame           */
 
-    /* --bench: medicao headless do custo por quadro (ms). Os acumuladores
-     * "stage" cobrem so a cena de jogo (onde a neblina aparece) para o numero
-     * nao diluir no letreiro/titulo/selecao. */
+    /* --bench: headless measurement of cost per frame (ms). The "stage" accumulators
+     * cover only the game scene (where fog appears) to avoid dilution in the
+     * scoreboard/title/selection. */
     int  bench;                /* 1 = mede e imprime o resumo no fim          */
     double t_render;           /* tempo acumulado do vdp_render               */
-    int  bench_stage_frames;   /* VBlanks medidos na cena de jogo             */
-    int  bench_measure;        /* 1 = este passo termina numa cena de jogo    */
-    int  bench_max_frame;      /* quadro do pico (ms)                         */
+    int  bench_stage_frames;   /* VBlanks measured in the game scene             */
+    int  bench_measure;        /* 1 = this step ends in a game scene    */
+    int  bench_max_frame;      /* peak frame (ms)                         */
     double bench_stage_step;   /* ga_main_step nesses quadros                 */
     double bench_stage_render; /* vdp_render nesses quadros                   */
     double bench_stage_smoke;  /* ga_smoke_frame nesses quadros               */
     double bench_stage_sound;  /* nucleo de som nesses quadros                */
-    double bench_max_step;     /* pior quadro da cena de jogo (ms)            */
-    double step_render;        /* somas do passo atual (para descarte)        */
+    double bench_max_step;     /* worst frame of the game scene (ms)            */
+    double step_render;        /* sums of the current step (for discard)        */
     double step_smoke;
     double step_sound;
 } IntroHost;
 
-/* liga/desliga o HD em tempo de execução (F2/F3/F4; definido junto do pacote) */
+/* enable/disable the HD at runtime (F2/F3/F4; defined together with the package) */
 static void hd_toggle(IntroHost *h, int kind);
 
-/* configuração persistente (goldenaxe.cfg; definida junto do parse_key) */
+/* persistent configuration (goldenaxe.cfg; defined together with the parse_key) */
 static void cfg_note(IntroHost *h);
 
-/* fumaça (mod; definida junto do pacote de cena) */
+/* smoke (mod; defined together with the scene package) */
 static void smoke_cycle(IntroHost *h);
 static void smoke_set_intensity(IntroHost *h, int pct);   /* itens do menu F1 */
 static void smoke_set_fog(IntroHost *h, int layer);
 
 static uint16_t rd16be(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 
-/* Estado da máquina -> modelos de VDP do core (que desenha o quadro). */
+/* Machine state -> VDP models of the core (that draw the frame). */
 static void sync_vdp(const GaMachine *m, Vdp *v)
 {
     for (int i = 0; i < 24; i++)
@@ -450,7 +449,7 @@ static void sync_vdp(const GaMachine *m, Vdp *v)
     for (int i = 0; i < (int)VDP_VSRAM_WORDS; i++)
         v->vsram[i] = 0;
     for (int i = 0; i < (int)GA_VSRAM_WORDS; i++) {
-        /* VSRAM = 10 bits com sinal (bit 9 = negativo): $390 -> -112 */
+        /* VSRAM = 10 bits with sign (bit 9 = negative): $390 -> -112 */
         int32_t s = (int32_t)(m->vsram[i] & 0x3FF);
         if (s & 0x200) s -= 0x400;
         v->vsram[i] = s;
@@ -464,7 +463,7 @@ static void sync_vdp(const GaMachine *m, Vdp *v)
 }
 
 
-/* Lista os objetos do quadro (dono das células da SAT) para o objhd. */
+/* Lists the frame objects (owner of the SAT cells) for objhd. */
 static int objhd_collect(const GaMachine *m, ObjHdInfo *info)
 {
     int n = 0;
@@ -473,7 +472,7 @@ static int objhd_collect(const GaMachine *m, ObjHdInfo *info)
         u8 type = m->ram[a0 & 0xFFFF];
         if (m->oam_slot_first[slot] == 0xFF || !m->oam_slot_count[slot] || !type)
             continue;
-        {   /* a SAT visível (VRAM) precisa ser a que o jogo montou ($CB00) */
+        {   /* the visible SAT (VRAM) must be the one the game built ($CB00) */
             u32 sb = ((u32)(m->vdp.reg[5] & 0x7F)) << 9;
             u32 o = (u32)m->oam_slot_first[slot] * 8u;
             if (memcmp(&m->vram[(sb + o) & 0xFFFF], &m->ram[(0xCB00 + o) & 0xFFFF],
@@ -519,9 +518,9 @@ static void objhd_update(IntroHost *h, const GaMachine *m)
         }
     }
     if (getenv("GA_HUD_DUMP")) {
-        /* HUD + letreiros: plano A nas faixas de cima/baixo (linhas de tela < 24 e >= 200) e
-         * o que o jogo escreveu no plano B POR CIMA do mapa (palavra != bg_expect: caixa de
-         * diálogo). Grava a tela 1x só com essas células + "x y padrão pal flip hash". */
+        /* HUD + scoreboards: plane A in the top/bottom strips (screen lines < 24 and >= 200) and
+         * what the game wrote on plane B OVER the map (word != bg_expect: dialogue box).
+         * Records the screen 1x with only these cells + "x y default pal flip hash". */
         static uint32_t vistos[4096];
         static int nv;
         static int cx_[4096], cy_[4096], cp_[4096], cpal_[4096], cfl_[4096], cl_[4096];
@@ -533,7 +532,7 @@ static void objhd_update(IntroHost *h, const GaMachine *m)
             uint32_t base = pl ? vdp_plane_b_base(v) : vdp_plane_a_base(v);
             int vs = (int)v->vsram[pl];
             if (pl == 1 && !(v->bg_expect && v->bg_expect_w > 0)) continue;
-            /* coordenadas do MUNDO (como o render: plano = tela - hs; tela + vs) */
+            /* WORLD coordinates (like the render: plane = screen - hs; screen + vs) */
             for (int wcy = (int)floor((0 + vs) / 8.0); wcy <= (int)floor((223 + vs) / 8.0); wcy++) {
                 int py = wcy * 8 - vs, ln = py + 4 < 0 ? 0 : (py + 4 > 223 ? 223 : py + 4);
                 int hm = v->reg[11] & 3, hi = hm == 0 ? 0 : hm == 1 ? (ln & 7) : hm == 2 ? (ln & ~7) : ln;
@@ -567,8 +566,8 @@ static void objhd_update(IntroHost *h, const GaMachine *m)
             int novo = 1;
             for (int i = 0; i < nv; i++) if (vistos[i] == hs_) { novo = 0; break; }
             if (novo && nv < 600) {
-                /* uma tela 1x POR PLANO (a = plano A, b = plano B): o bloco HD de cada célula sai
-                 * só do próprio plano (senão a caixa de diálogo apagava as letras) */
+                /* one screen 1x PER PLANE (a = plane A, b = plane B): the HD block of each cell comes
+                 * only from its own plane (otherwise the dialogue box would erase the letters) */
                 uint32_t *rgba[2] = { calloc(320 * 224, 4), calloc(320 * 224, 4) };
                 char pth[512];
                 FILE *fk;
@@ -603,7 +602,7 @@ static void objhd_update(IntroHost *h, const GaMachine *m)
     } else { h->vdp.objdraw_n = 0; h->vdp.pa_hide_on = 0; }
 }
 
-/* --audio-wav: cabeçalho WAV 16-bit mono; o tamanho é corrigido no fim. */
+/* --audio-wav: 16-bit mono WAV header; the size is corrected at the end. */
 static void audio_wav_open(IntroHost *h, unsigned rate)
 {
     unsigned char hd[44];
@@ -657,7 +656,7 @@ static void audio_wav_close(IntroHost *h)
     printf("[audio] WAV fechado: %llu amostras\n", h->audio_wav_samples);
 }
 
-/* Tamanho do framebuffer do render (base x escala de saída). */
+/* Size of the render framebuffer (base x output scale). */
 static void fb_dims(const IntroHost *h, int *w, int *hgt)
 {
     int s = h->render_scale > 0 ? h->render_scale : 1;
@@ -665,8 +664,7 @@ static void fb_dims(const IntroHost *h, int *w, int *hgt)
     *hgt = SCR_H * s;
 }
 
-/* Renderiza medindo o tempo (o `--bench` usa o acumulador; fora dele o custo
- * do relógio é desprezível). */
+/* Renders by measuring time (the `--bench` uses the accumulator; outside of it, the clock cost is negligible). */
 static double render_timed(IntroHost *h, int fw, int fh)
 {
     double dt;
@@ -674,9 +672,9 @@ static double render_timed(IntroHost *h, int fw, int fh)
     if (getenv("GA_REGLOG") && (h->count % 300) == 0)
         printf("[reg] q%d R12=%02X R17=%02X R18=%02X R3=%02X\n", h->count, h->vdp.reg[12], h->vdp.reg[17], h->vdp.reg[18], h->vdp.reg[3]);
     if (!(h->vdp.reg[12] & 0x01)) {          /* R12 RS1 = 0: H32 */
-        /* Modo H32 (256 px: abertura, título, seleção): na TV ele ocupa a MESMA
-         * largura do H40. Desenha numa largura proporcional (256 no 4:3; 320 no
-         * 16:9, com o plano B nas laterais) e estica na horizontal até o quadro. */
+        /* H32 mode (256 px: opening, title, selection): on TV it occupies the SAME
+         * width as H40. Draws at a proportional width (256 in 4:3; 320 in
+         * 16:9, with the plan B on the sides) and stretches horizontally to the frame. */
         static uint32_t *tmp;
         static size_t tmp_cap;
         const int S = h->render_scale > 0 ? h->render_scale : 1;
@@ -697,7 +695,7 @@ static double render_timed(IntroHost *h, int fw, int fh)
                 const uint32_t *src = tmp + (size_t)y * (size_t)tw;
                 uint32_t *dst = h->fb + (size_t)y * (size_t)fw;
                 for (int x = 0; x < fw; x++) {
-                    /* centro do pixel de saída na linha de origem (16.16) */
+                    /* center of the output pixel on the source line (16.16) */
                     long long u = ((2LL * x + 1) * tw * 65536LL) / (2LL * fw) - 32768;
                     int i0 = (int)(u >> 16), fr = (int)(u & 0xFFFF);
                     uint32_t c0, c1;
@@ -735,9 +733,9 @@ static void save_bmp(IntroHost *h, const char *path)
     }
 }
 
-/* --state: despeja o estado do VDP do quadro vivo (VRAM/CRAM/VSRAM/registradores
- * e o framebuffer cru) para comparar com o gadump sem depender de BMP. O
- * prefixo pode ter um `%d` (ex.: `build/evidencias/est/f_%04d`), como no `--dump`. */
+/* --state: dumps the VDP state from the live frame (VRAM/CRAM/VSRAM/registers
+ * and raw framebuffer) to compare with gadump without relying on BMP. The
+ * prefix can have a `%d` (e.g., `build/evidencias/est/f_%04d`), as in `--dump`. */
 static void state_path(char *out, size_t n, const char *prefix, int frame,
                        const char *suffix)
 {
@@ -780,13 +778,13 @@ static void save_state(IntroHost *h, const GaMachine *m)
     }
 }
 
-/* ---- vídeo: apresentação com aspecto, escala inteira e widescreen ----------
- * O framebuffer do jogo tem `base_w` x 224 px (320 no modo console; 384/400/
- * 480 com --wide). A janela é redimensionável e a imagem NUNCA estica: a
- * escala é inteira quando couber (senão fracionária), o aspecto é preservado e
- * o que sobra vira letterbox/pillarbox preto. Nearest-neighbor sempre. */
+/* ---- video: presentation with aspect, full-scale and widescreen ----------
+ * The game framebuffer is `base_w` x 224 px (320 in console mode; 384/400/
+ * 480 with --wide). The window is resizable and the image NEVER stretches: the
+ * scale is integer when it fits (otherwise fractional), the aspect is preserved and
+ * the remainder becomes black letterbox/pillarbox. Nearest-neighbor always. */
 
-/* Retângulo de destino (dest) para a janela atual. Devolve 1 se desenha. */
+/* Destination rectangle (dest) for the current window. Returns 1 if it draws. */
 static int video_viewport(IntroHost *h, SDL_Rect *dst)
 {
     int ww = 0, wh = 0, dw, dh, k;
@@ -802,7 +800,7 @@ static int video_viewport(IntroHost *h, SDL_Rect *dst)
             dw = h->base_w * k;
             dh = SCR_H * k;
         } else {
-            /* janela menor que o quadro: reduz preservando o aspecto */
+            /* smaller window than the frame: reduces while preserving the aspect */
             double f = (double)ww / h->base_w;
             double fy = (double)wh / SCR_H;
             if (fy < f) f = fy;
@@ -826,14 +824,14 @@ static int video_viewport(IntroHost *h, SDL_Rect *dst)
     return 1;
 }
 
-/* Escala de saída do render: acompanha a escala inteira da janela (a mesma
- * que o `present` usa) e, no dump headless, o `--scale` explícito — sem flag
- * o dump continua 1x, preservando as provas antigas. */
+/* Output render scale: follows the full window scale (the same
+ * that `present` uses) and, in headless dump, the explicit `--scale` — without flag
+ * the dump remains 1x, preserving old proofs. */
 static int host_render_scale(const IntroHost *h)
 {
-    /* SD usa o tamanho original; HD usa 4x no PC e 2x no Android.
-     * A GPU amplia a textura final para o tamanho da janela. A escala pode
-     * ser escolhida com GA_RENDER_SCALE; escalas maiores custam mais CPU. */
+    /* SD uses the original size; HD uses 4x on PC and 2x on Android.
+     * The GPU upscales the final texture to the window size. The scale can
+     * be chosen with GA_RENDER_SCALE; larger scales cost more CPU. */
     int hd = (h->hd_tex_on || h->hd_bg_on || (h->objhd && !h->vdp.objhd_off));
     const char *ev = getenv("GA_RENDER_SCALE");
     if (hd && ev && atoi(ev) >= 1 && atoi(ev) <= 6) return atoi(ev);
@@ -854,22 +852,23 @@ static void video_make_texture(IntroHost *h)
                                h->base_w * s, SCR_H * s);
     if (h->tex)
 #ifdef __ANDROID__
-        SDL_SetTextureScaleMode(h->tex, SDL_ScaleModeLinear);   /* tela grande: amplia suave */
+        SDL_SetTextureScaleMode(h->tex, SDL_ScaleModeLinear);   /* large screen: smooth zoom */
 #else
         SDL_SetTextureScaleMode(h->tex, s > 1 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
 #endif
 }
 
-/* Muda a escala de saída do render quando a janela (ou o --scale do dump)
- * muda e recria a textura. É o que faz o fundo HD ser amostrado no subpixel
- * de saída: janela 6x = 1:1 com o PNG 6x; janela 4x = box average 6x->4x. */
+/* Changes the output render scale when the window (or the --scale of the dump)
+ * changes and the texture is recreated. This is what makes the HD background
+ * be sampled at the subpixel of the output: window 6x = 1:1 with the PNG 6x;
+ * window 4x = box average 6x->4x. */
 static void video_sync_scale(IntroHost *h)
 {
     int s = host_render_scale(h);
     int fast_bg = h->hd_bg_on && vdp_hd_bg_on(&h->vdp) &&
                   s < vdp_hd_bg_scale(&h->vdp);
-    /* Redução adaptativa: nearest custa uma única leitura por pixel; o box
-     * average fazia quatro leituras e anulava o ganho da resolução menor. */
+    /* Adaptive reduction: nearest costs a single read per pixel; the box
+     * average made four reads and nullified the gain from lower resolution. */
     vdp_set_bg_filter(&h->vdp, (h->bg_nearest || fast_bg) ? 0 : 1);
     if (s == h->render_scale)
         return;
@@ -884,14 +883,14 @@ static void video_sync_scale(IntroHost *h)
                : "nearest (saida >= fator)");
 }
 
-/* Reaplica a largura/base do jogo: recria a textura e (fora da tela cheia)
- * redimensiona a janela para a escala escolhida. */
+/* Reapplies the game width/base: recreates the texture and (outside fullscreen)
+ * resizes the window to the chosen scale. */
 static void video_apply(IntroHost *h)
 {
     h->base_w = SCR_W + h->wide;
     vdp_set_wide(&h->vdp, h->wide);
     if (h->mach)
-        h->mach->wide_extra = h->wide;   /* spawn/câmera/grampo do jogo    */
+        h->mach->wide_extra = h->wide;   /* spawn/camera/clamp of the game    */
     if (!h->win)
         return;
     video_make_texture(h);
@@ -972,7 +971,7 @@ static int state_save(IntroHost *h, int slot)
     hd.machine_size = sizeof(GaMachine); hd.frame = (u32)h->count;
     hd.thumb_w = SAVE_THUMB_W; hd.thumb_h = SAVE_THUMB_H;
     copy = *h->mach;
-    /* ponteiros são reatados ao processo atual no load */
+    /* pointers are bound to the current process in load */
     copy.rom = NULL; copy.vblank_hook = NULL; copy.vblank_user = NULL;
     for (y = 0; y < SAVE_THUMB_H; y++) for (x = 0; x < SAVE_THUMB_W; x++)
         h->state_preview[y * SAVE_THUMB_W + x] =
@@ -1037,16 +1036,16 @@ static int state_menu_key(IntroHost *h, SDL_Keycode k)
     return 1;
 }
 
-/* ---- menu de vídeo (F1) ----------------------------------------------------
- * Overlay desenhado no próprio framebuffer do jogo com a fonte bitmap embutida
- * (src/host/ga_font.h). Setas mudam o valor, ENTER aplica e fecha, ESC fecha. */
+/* ---- video menu (F1) ----------------------------------------------------
+ * Overlay drawn directly on the game framebuffer using the embedded bitmap font
+ * (src/host/ga_font.h). Arrows change the value, ENTER applies and closes, ESC closes. */
 
-/* Item "ASPECTO": presets de ga_aspect.h (4:3 = 320 nativos, 16:9 = 400,
- * 16:10 = 360). O --wide numérico continua valendo; quando a largura atual
- * não é um preset o menu mostra "PERSONALIZADO" e as setas caem no preset
- * seguinte/anterior. */
+/* Item "ASPECTO": ga_aspect.h presets (4:3 = 320 native, 16:9 = 400,
+ * 16:10 = 360). The numeric --wide still applies; when the current width
+ * is not a preset, the menu shows "CUSTOM" and the arrows fall to the
+ * next/previous preset. */
 #define MENU_ITEMS 8            /* inclui FUMACA INTENSIDADE e NEBLINA CAMADA */
-#define SMOKE_INTENSITY_STEP 10 /* passo das setas no item de intensidade      */
+#define SMOKE_INTENSITY_STEP 10 /* step of the arrows in the intensity item      */
 static void menu_draw(IntroHost *h)
 {
     const int bx = 24, by = 40, bw = 272, bh = 160;
@@ -1055,8 +1054,8 @@ static void menu_draw(IntroHost *h)
     char line[64];
     int i, y, byy, bxx, sy, sx;
 
-    /* escurece o fundo (overlay 50%) — por pixel base, em blocos SxS (o
-     * framebuffer do render pode estar em 4x/6x) */
+    /* darkens the background (50% overlay) — per base pixel, in SxS blocks (the
+     * render framebuffer may be in 4x/6x) */
     for (byy = 0; byy < SCR_H; byy++)
         for (bxx = 0; bxx < h->base_w; bxx++) {
             u32 c = h->fb[(size_t)(byy * S) * W + bxx * S];
@@ -1087,7 +1086,7 @@ static void menu_draw(IntroHost *h)
     for (i = 0; i < MENU_ITEMS; i++) {
         const char *name = "";
         int sel = (i == h->menu_sel);
-        y = by + 32 + i * 12;      /* 8 itens: aperta o passo para caber */
+        y = by + 32 + i * 12;      /* 8 items: press step to fit */
         switch (i) {
         case 0:
             name = "ESCALA DA JANELA";
@@ -1167,9 +1166,9 @@ static void menu_change(IntroHost *h, int dir)
         video_fullscreen(h, !h->fullscreen);
         break;
     case 2: {
-        /* ciclo pelos presets de aspecto (4:3 -> 16:9 -> 16:10 -> 4:3); se a
-         * largura atual é personalizada (--wide 384), entra no preset mais
-         * próximo na direção pedida. */
+        /* cycle through aspect presets (4:3 -> 16:9 -> 16:10 -> 4:3); if the
+         * current width is custom (--wide 384), enter the closest preset
+         * in the requested direction. */
         int cur = -1, i, next;
         for (i = 0; i < GA_ASPECT_COUNT; i++)
             if (ga_aspect_wide(i) == h->wide)
@@ -1211,11 +1210,11 @@ static int menu_key(IntroHost *h, const SDL_KeyboardEvent *k)
     case SDLK_DOWN:  h->menu_sel = (h->menu_sel + 1) % MENU_ITEMS; return 1;
     case SDLK_LEFT:  menu_change(h, -1); return 1;
     case SDLK_RIGHT: menu_change(h, +1); return 1;
-    case SDLK_HOME:                    /* mín. dos itens de fumaça/neblina */
+    case SDLK_HOME:                    /* min. of smoke/fog items */
         if (h->menu_sel == 5) { smoke_set_intensity(h, 0); cfg_note(h); }
         else if (h->menu_sel == 6) { smoke_set_fog(h, 0); cfg_note(h); }
         return 1;
-    case SDLK_END:                     /* máx. */
+    case SDLK_END:                     /* max. */
         if (h->menu_sel == 5) { smoke_set_intensity(h, 200); cfg_note(h); }
         else if (h->menu_sel == 6) { smoke_set_fog(h, 2); cfg_note(h); }
         return 1;
@@ -1235,8 +1234,8 @@ static int menu_key(IntroHost *h, const SDL_KeyboardEvent *k)
     }
 }
 
-/* --menu-key-at: nome de tecla do menu ("up/down/left/right/home/end/
- * enter/esc") -> SDL_Keycode. SDLK_UNKNOWN = não reconhecida. */
+/* --menu-key-at: name of the menu key ("up/down/left/right/home/end/
+ * enter/esc") -> SDL_Keycode. SDLK_UNKNOWN = not recognized. */
 static SDL_Keycode parse_menu_key(const char *s)
 {
     if (!s || !*s)
@@ -1252,8 +1251,7 @@ static SDL_Keycode parse_menu_key(const char *s)
     return SDLK_UNKNOWN;
 }
 
-/* --menu-key-at: injeta teclas no menu F1 nos quadros pedidos (prova headless
- * do menu — mesmo `menu_key`/`menu_change` da tecla). Abre o menu se preciso. */
+/* --menu-key-at: injects keys into the F1 menu in requested frames (headless proof of the menu — even `menu_key`/`menu_change` of the key). Opens the menu if needed. */
 static void menu_key_at_update(IntroHost *h)
 {
     while (h->menu_key_i < h->menu_key_n &&
@@ -1275,7 +1273,7 @@ static void poll_events(IntroHost *h)
 {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
-        ga_pad_event(&e);              /* toque e controle físico */
+        ga_pad_event(&e);              /* touch and physical control */
         if (ga_pad_take_hd_toggle()) hd_toggle(h, 2);
         if (e.type == SDL_QUIT)
             h->quit = 1;
@@ -1294,29 +1292,29 @@ static void poll_events(IntroHost *h)
             int alt_enter = (s == SDLK_RETURN || s == SDLK_KP_ENTER) &&
                             (e.key.keysym.mod & KMOD_ALT);
             if (s == SDLK_F11 || alt_enter) {
-                video_fullscreen(h, !h->fullscreen);   /* atalho de tela cheia */
+                video_fullscreen(h, !h->fullscreen);   /* full-screen shortcut */
                 cfg_note(h);                           /* persistente */
                 continue;
             }
             if (s == SDLK_F1) {
-                h->menu_on = !h->menu_on;              /* menu de resolução */
+                h->menu_on = !h->menu_on;              /* resolution menu */
                 h->menu_sel = 0;
                 continue;
             }
             if (s == SDLK_F6 || s == h->hd_key) {
-                hd_toggle(h, 2);                       /* HD: texturas + fundo */
+                hd_toggle(h, 2);                       /* HD: textures + background */
                 continue;
             }
             if (s == SDLK_F3) {
-                hd_toggle(h, 3);                       /* só o fundo HD */
+                hd_toggle(h, 3);                       /* only the HD background */
                 continue;
             }
             if (s == SDLK_F4) {
-                hd_toggle(h, 4);                       /* só as texturas HD */
+                hd_toggle(h, 4);                       /* only HD textures */
                 continue;
             }
             if (s == SDLK_F5) {
-                smoke_cycle(h);                        /* fumaça: cicla modos */
+                smoke_cycle(h);                        /* smoke: cycles modes */
                 continue;
             }
             if (menu_key(h, &e.key))
@@ -1327,7 +1325,7 @@ static void poll_events(IntroHost *h)
     }
 }
 
-/* Teclado -> controle 1 da máquina (bits ativos-baixo, ver ga_machine.h). */
+/* Keyboard -> machine control 1 (active-low bits, see ga_machine.h). */
 static void intro_input(GaMachine *m)
 {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
@@ -1341,27 +1339,27 @@ static void intro_input(GaMachine *m)
     if (k[SDL_SCANCODE_X] || k[SDL_SCANCODE_K])       b &= (u8)~0x20;   /* C */
     if (k[SDL_SCANCODE_C] || k[SDL_SCANCODE_L])       b &= (u8)~0x40;   /* A */
     if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_SPACE]) b &= (u8)~0x80; /* Start */
-    b &= ga_pad_buttons();                /* toque na tela + controle físico */
+    b &= ga_pad_buttons();                /* tap the screen + physical control */
     m->pad_buttons[0] = b;
 }
 
-/* Roteiro de input do modo dump: entra no Stage 1 como o oráculo do gadump
- * (`ga_stage1`): letreiro -> título -> menu (ARCADE) -> seleção -> confirma e,
- * no stage, segura a direita (anda), sobe/desce em profundidade e ataca —
- * para conferir o quadro vivo (inclusive o eixo vertical do beat 'em up). */
+/* Input script for dump mode: enters Stage 1 as the gadump oracle
+ * (`ga_stage1`): intro -> title -> menu (ARCADE) -> selection -> confirm and,
+ * in the stage, hold right (move), go up/down in depth and attack —
+ * to verify the live frame (including the vertical axis of the beat 'em up). */
 static u8 dump_buttons(int count)
 {
     static const struct { int at, dur; u8 mask; } ev[] = {
-        { 430, 10, 0x80 },   /* Start no título: monta o menu                */
+        { 430, 10, 0x80 },   /* Start at title: build the menu                */
         { 850, 10, 0x80 },   /* Start no menu: confirma ARCADE -> modo 2     */
-        { 950, 10, 0x80 },   /* Start na seleção: confirma -> modo 3 (stage) */
-        { 1100, 600, 0x08 }, /* direita: anda pelo Stage 1                   */
+        { 950, 10, 0x80 },   /* Start at selection: confirm -> mode 3 (stage) */
+        { 1100, 600, 0x08 }, /* right: walks through Stage 1                   */
         { 1300, 6, 0x10 },   /* B: ataque                                    */
         { 1500, 6, 0x20 },   /* C: ataque alternativo                        */
         { 1700, 6, 0x40 },   /* A: durante o letreiro (estado $68: ignorado) */
-        { 2600, 900, 0x08 }, /* direita depois do letreiro: chama as ondas   */
+        { 2600, 900, 0x08 }, /* right after the sign: call the waves   */
         { 2650, 100, 0x02 }, /* baixo: anda em profundidade (Y do beat 'em up) */
-        { 2800, 100, 0x01 }, /* cima: volta em profundidade                   */
+        { 2800, 100, 0x01 }, /* top: return via recursion                   */
         { 2950, 6, 0x40 },   /* A: magia (estado $00, barra cheia)           */
         { 3000, 6, 0x10 },   /* B: ataque                                    */
         { 3400, 6, 0x10 },   /* B: ataque                                    */
@@ -1376,10 +1374,10 @@ static u8 dump_buttons(int count)
     return b;
 }
 
-/* --script "start@430x10;right@1100x600;up@1500x200": botões por nome.
- * Tokens especiais (só no dump, ver script_specials): hurt@Q (golpe leve no
- * jogador), hurtfall@Q (queda/nocaute), kill@QxN (assiste a morte do inimigo
- * mais próximo) e mount@QxN (cola o jogador na montaria). */
+/* --script "start@430x10;right@1100x600;up@1500x200": buttons by name.
+ * Special tokens (only in dump, see script_specials): hurt@Q (light hit on
+ * the player), hurtfall@Q (fall/knockout), kill@QxN (assists in killing the
+ * nearest enemy) and mount@QxN (sticks the player to the mount). */
 static int parse_script(IntroHost *h, const char *spec)
 {
     const char *p = spec;
@@ -1436,8 +1434,8 @@ static u8 script_buttons(const IntroHost *h, int count)
     return b;
 }
 
-/* --hd-toggle-key: nome de tecla ("F2", "F5".."F12" ou uma letra/dígito) ->
- * SDL_Keycode. SDLK_UNKNOWN = não reconhecida. */
+/* --hd-toggle-key: key name ("F2", "F5".."F12" or a letter/digit) ->
+ * SDL_Keycode. SDLK_UNKNOWN = unrecognized. */
 static SDL_Keycode parse_key(const char *s)
 {
     if (!s || !*s)
@@ -1460,31 +1458,31 @@ static SDL_Keycode parse_key(const char *s)
     return SDLK_UNKNOWN;
 }
 
-/* ---- configuração persistente (goldenaxe.cfg) ------------------------------
- * O host grava o que o usuário ajusta em jogo (menu F1, F2/F3/F4, F11) e o
- * que veio das flags de inicialização, num arquivo `chave=valor` legível:
+/* ---- persistent configuration (goldenaxe.cfg) ------------------------------
+ * The host saves what the user adjusts in-game (F1 menu, F2/F3/F4, F11) and
+ * what came from the startup flags, into a `key=value` file readable:
  *
- *   scale=3            escala da janela (1..6; no --dump o render segue 1x)
+ *   scale=3            window scale (1..6; in --dump the render follows 1x)
  *   fullscreen=0       F11/Alt+Enter
- *   aspect=16:9        preset de ga_aspect.h (ou wide=PX para personalizado)
- *   integer_scale=1    1 = escala inteira + letterbox (0 = --stretch)
- *   hd_tex=1           pacote de texturas HD (F4)
- *   hd_bg=1            fundo HD em PNG (F3)
- *   bg_nearest=0       0 = filtro box average, 1 = nearest (--bg-nearest)
- *   hd_nearest=0       0 = box average nos tiles/atlas/sprites, 1 = nearest
- *                      (--hd-nearest; só afeta o caminho com pacote HD)
- *   hd_bg_planes=2     2 = só plano B, 3 = A+B (--hd-bg-planes ab)
- *   audio_gain=1.00    ganho mestre (--audio-gain)
- *   hd_toggle_key=F2   tecla do HD (--hd-toggle-key)
+ *   aspect=16:9        preset from ga_aspect.h (or wide=PX for custom)
+ *   integer_scale=1    1 = integer scale + letterbox (0 = --stretch)
+ *   hd_tex=1           HD texture pack (F4)
+ *   hd_bg=1            HD background in PNG (F3)
+ *   bg_nearest=0       0 = box average filter, 1 = nearest (--bg-nearest)
+ *   hd_nearest=0       0 = box average on tiles/atlas/sprites, 1 = nearest
+ *                      (--hd-nearest; only affects the path with HD pack)
+ *   hd_bg_planes=2     2 = plane B only, 3 = A+B (--hd-bg-planes ab)
+ *   audio_gain=1.00    master gain (--audio-gain)
+ *   hd_toggle_key=F2   HD toggle key (--hd-toggle-key)
  *
- * Precedência: linha de comando > arquivo > padrões. O arquivo é lido uma vez
- * no boot (antes das flags, que sobrescrevem) e gravado ao mudar (com janela)
- * e no fechamento, se algo mudou. Apague-o para voltar aos padrões. No modo
- * `--dump` (headless) nada é gravado — a persistência é da sessão interativa;
- * `--cfg-save` grava as flags efetivas e sai (caminho de teste/CLI).
- * Ver README.md §8 e docs/MODS-VIDEO.md. */
+ * Precedence: command line > file > defaults. The file is read once
+ * at boot (before flags, which override) and saved when changed (with window)
+ * and on close, if anything changed. Delete it to revert to defaults. In
+ * `--dump` (headless) mode nothing is saved — persistence is from the
+ * interactive session; `--cfg-save` saves the effective flags and exits
+ * (test path/CLI). See README.md §8 and docs/MODS-VIDEO.md. */
 
-/* Tira espaços/quebras das pontas (in place; devolve o início). */
+/* Removes leading/trailing spaces/newlines (in place; returns the start). */
 static char *cfg_trim(char *s)
 {
     char *e;
@@ -1497,7 +1495,7 @@ static char *cfg_trim(char *s)
     return s;
 }
 
-/* Lê o arquivo por cima dos padrões (as flags da CLI vêm depois e vencem). */
+/* Reads the file over the patterns (CLI flags come after and override). */
 static void cfg_load(IntroHost *h)
 {
     FILE *f;
@@ -1516,7 +1514,7 @@ static void cfg_load(IntroHost *h)
         char *key, *val, *eq = strchr(line, '=');
         char eff[64];
         if (!eq)
-            continue;                       /* comentário/linha vazia */
+            continue;                       /* comment/empty line */
         *eq = 0;
         key = cfg_trim(line);
         val = cfg_trim(eq + 1);
@@ -1621,7 +1619,7 @@ static void cfg_load(IntroHost *h)
                               atoi(val)) ? 1 : 0;
             snprintf(eff, sizeof eff, "%s", h->smoke_blend ? "aditivo" : "normal");
         } else if (!strcmp(key, "smoke_dir")) {
-            if (*val) {                  /* vazio = descobre a pasta padrão */
+            if (*val) {                  /* vazio = discovers the default folder */
                 snprintf(h->smoke_dir_buf, sizeof h->smoke_dir_buf, "%s", val);
                 h->smoke_dir = h->smoke_dir_buf;
             }
@@ -1637,8 +1635,8 @@ static void cfg_load(IntroHost *h)
     printf("[cfg] %d chave(s) aplicada(s) de %s\n", n, h->cfg_path);
 }
 
-/* Grava o estado efetivo. As flags da CLI já foram aplicadas quando chamado
- * pelo --cfg-save; no jogo, reflete os toggles em tempo real (hd_tex_on/
+/* Saves the effective state. The CLI flags have already been applied when called
+ * via --cfg-save; in the game, it reflects real-time toggles (hd_tex_on/
  * hd_bg_on). */
 static int cfg_write(IntroHost *h)
 {
@@ -1719,8 +1717,8 @@ static int cfg_write(IntroHost *h)
     return 1;
 }
 
-/* Mudou uma opção persistente: grava na hora quando há janela (interativo) e
- * deixa marcado para o fechamento. O modo --dump (sem janela) não grava. */
+/* Changed a persistent option: saves immediately when there is a window (interactive) and
+ * leaves it marked for closing. The --dump mode (no window) does not save. */
 static void cfg_note(IntroHost *h)
 {
     if (!h->cfg_enabled)
@@ -1730,20 +1728,20 @@ static void cfg_note(IntroHost *h)
         cfg_write(h);
 }
 
-/* Rede de segurança do fechamento: grava se algo mudou e a janela existiu. */
+/* Safety net for the close: records if anything changed and the window existed. */
 static void cfg_write_if_dirty(IntroHost *h)
 {
     if (h->cfg_dirty && h->cfg_enabled && h->win)
         cfg_write(h);
 }
 
-/* ---- pacote de texturas HD por cena ----------------------------------------
- * A chave (padrão + paleta + flip) é global da VRAM: o mesmo
- * `p1FD_pal0_f0.png` tem artes diferentes no título, na seleção e no Stage 1.
- * Por isso o pacote é dividido em subpastas (title/, select/, stage1/) e o host
- * troca o pacote quando o modo do jogo muda. Com --hd-tex <pasta-pai>, ou sem
- * flag (data/hd_tex quando existir), a troca é automática; --hd-tex apontando
- * para uma cena fixa o pacote (override manual, não troca). */
+/* ---- HD texture pack per scene --------------------------------------------------
+ * The key (default + palette + flip) is global in VRAM: the same
+ * `p1FD_pal0_f0.png` has different art in the title, selection, and Stage 1.
+ * Therefore, the pack is divided into subfolders (title/, select/, stage1/) and the host
+ * swaps the pack when the game mode changes. With --hd-tex <parent-folder>, or without
+ * flag (data/hd_tex when it exists), the swap is automatic; --hd-tex pointing
+ * to a fixed scene the pack (manual override, does not swap). */
 
 static int dir_exists(const char *dir)
 {
@@ -1763,7 +1761,7 @@ static int file_exists(const char *path)
     return 1;
 }
 
-/* A pasta tem PNGs de chave direto nela (é uma cena) ou só subpastas (pai)? */
+/* Does the folder contain key PNGs directly inside it (it's a scene) or only subfolders (parent)? */
 static int dir_has_pngs(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -1778,9 +1776,9 @@ static int dir_has_pngs(const char *dir)
     return tem;
 }
 
-/* Modo do jogo + cena ($FE2C) -> subpasta do pacote. O Stage 2 usa o MESMO
- * modo 3 do Stage 1; o que separa os dois é o índice em $FE2C. NULL = cena
- * sem pacote (letreiro, STAGE CLEAR, mapa, demo). */
+/* Game mode + scene ($FE2C) -> subfolder of the package. Stage 2 uses the SAME
+ * mode 3 of Stage 1; what separates the two is the index in $FE2C. NULL = scene
+ * without package (title screen, STAGE CLEAR, map, demo). */
 static const char *scene_name(u32 mode, u32 scene)
 {
     static const char *stages[] = { "stage1", "stage2", "stage3", "stage4",
@@ -1789,16 +1787,16 @@ static const char *scene_name(u32 mode, u32 scene)
     if (mode == 0x004016) return "select";
     if (mode == 0x001116 && scene < 8) return stages[scene];
     if ((mode == 0x002712 || mode == 0x005A94) && scene < 8)
-        return stages[scene];      /* STAGE CLEAR/placar ainda mostram o mundo da fase */
+        return stages[scene];      /* STAGE CLEAR/scoreboard still show the world of the stage */
     return NULL;
 }
 
-/* Pacote por personagem (`--hd-char`): carrega somente a pasta do lutador
- * selecionado. `inimigos/` não entra aqui: o dump completo acumula milhares de
- * variantes de todos os estágios e decodificá-las na abertura consome vários
- * GB de RAM, parecendo que o jogo travou antes do logo. HUD continua sendo
- * renderizado pelo VDP, preservando as bordas, sombras e textos originais.
- * Troca quando a seleção muda (2P/menu/dump) e nunca mistura personagens. */
+/* Package per character (`--hd-char`): loads only the folder of the selected fighter
+ * selected. `inimigos/` does not enter here: the complete dump accumulates thousands of
+ * variants of all stages and decoding them at startup consumes several
+ * GB of RAM, making it seem like the game froze before the logo. HUD continues to be
+ * rendered by the VDP, preserving the borders, shadows and original texts.
+ * Swaps when selection changes (2P/menu/dump) and never mixes characters. */
 static void hd_tex_char_update(IntroHost *h, GaMachine *m)
 {
     int idx = (h->hd_char == 3) ? (int)m->ram[0xFE83] : h->hd_char;
@@ -1809,12 +1807,12 @@ static void hd_tex_char_update(IntroHost *h, GaMachine *m)
     if (!h->hd_tex_on || !h->hd_tex_base || !nome)
         return;
     if (h->hd_tex_scene && !strcmp(h->hd_tex_scene, nome))
-        return;                               /* já é o conjunto do personagem */
+        return;                               /* already is the character set */
     vdp_hd_tex_clear(&h->vdp);
     snprintf(dir, sizeof dir, "%s/%s", h->hd_tex_base, nome);
     n = vdp_hd_tex_load(&h->vdp, dir);
-    /* ax/tyris/gilius e inimigos vêm do dump da SAT: nunca devem sobrescrever
-     * o plano do cenário quando um número de padrão coincidir na VRAM. */
+    /* ax/tyris/gilius and enemies come from the SAT dump: should never overwrite
+     * the scene plan when a standard number matches in VRAM. */
     vdp_hd_tex_set_sprites_only(&h->vdp, 1);
     if (n == 0)
         printf("[tex] personagem %s: sem PNGs em %s\n", nome, dir);
@@ -1825,9 +1823,9 @@ static void hd_tex_char_update(IntroHost *h, GaMachine *m)
                                 "caem no VDP; re-despeje com --dump-sprites)" : "");
 }
 
-/* Troca o pacote quando o modo/cena muda (chamado a cada VBlank; só age na
- * troca). Loga uma vez por troca: `[tex] cena X: N textura(s)`. Com
- * `--hd-char`, o pacote é o do personagem selecionado (não por cena). */
+/* Swaps the package when mode/scene changes (called every VBlank; only acts on
+ * the swap). Logs once per swap: `[tex] scene X: N texture(s)`. With
+ * `--hd-char`, the package is the selected character's (not per scene). */
 static void hd_tex_scene_update(IntroHost *h, GaMachine *m, u32 mode,
                                 u32 scene_idx)
 {
@@ -1836,24 +1834,24 @@ static void hd_tex_scene_update(IntroHost *h, GaMachine *m, u32 mode,
     int n = 0, na = 0;
 
     if (!h->hd_tex_on || h->hd_tex_fixed || h->hd_atlas_fixed || !h->hd_tex_base)
-        return;                               /* desligado, pacote fixo ou sem pasta */
+        return;                               /* disabled, fixed package or no folder */
     if (h->hd_char >= 0) {
         hd_tex_char_update(h, m);
         return;
     }
     if (scene && h->hd_tex_scene && !strcmp(h->hd_tex_scene, scene))
-        return;                               /* já é o pacote da cena */
+        return;                               /* already is the scene package */
     if (!scene) {
         if (!h->hd_tex_scene)
-            return;                           /* cena sem pacote desde o início */
-        vdp_hd_tex_clear(&h->vdp);            /* não deixa textura da cena anterior */
+            return;                           /* scene without package from the start */
+        vdp_hd_tex_clear(&h->vdp);            /* does not leave previous scene texture */
         h->hd_tex_scene = NULL;
         return;
     }
-    /* Pacote por tile da cena (`<base>/<cena>/`) e, por cima, o atlas da cena
-     * (`<base>/<cena>_atlas.png` + `_keys.txt`): as células que o por-tile não
-     * cobre entram direto do atlas, sem cortar arquivo por tile. Chaves iguais
-     * ficam com o pacote por tile (carregado primeiro). */
+    /* Package per tile of the scene (`<base>/<scene>/`) and, on top, the scene atlas
+     * (`<base>/<scene>_atlas.png` + `_keys.txt`): the cells that the per-tile does not
+     * cover go directly from the atlas, without cutting file per tile. Equal keys
+     * get the per-tile package (loaded first). */
     snprintf(dir, sizeof dir, "%s/%s", h->hd_tex_base, scene);
     n = vdp_hd_tex_load(&h->vdp, dir);
     snprintf(ap, sizeof ap, "%s/%s_atlas.png", h->hd_tex_base, scene);
@@ -1870,17 +1868,17 @@ static void hd_tex_scene_update(IntroHost *h, GaMachine *m, u32 mode,
                                 "caem no VDP; re-despeje com --dump-tex)" : "");
 }
 
-/* ---- fundo em PNG único por cena ------------------------------------------
- * Diferente do pacote por tile, o fundo é UM arquivo por cena
- * (`data/hd_bg/<cena>.png`) com o cenário inteiro — no Stage 1 é a tira do
- * mundo (1536x224) montada do mapa da ROM. O render amostra esse PNG nas
- * mesmas coordenadas de plano dos tiles (px = x - hscroll, py = y + vsram),
- * então a câmera/scroll vêm de graça; alfa 0 deixa o pixel original do VDP
- * (o céu vira backdrop e o HUD/jogador/inimigos continuam normais por cima).
- * Sem o arquivo, o render é idêntico ao de sempre. */
+/* ---- single PNG background per scene ------------------------------------------
+ * Unlike the per-tile package, the background is ONE file per scene
+ * (`data/hd_bg/<scene>.png`) with the entire scene — in Stage 1 it is the strip of
+ * the world (1536x224) assembled from the ROM map. The renderer samples this PNG at
+ * the same plane coordinates as the tiles (px = x - hscroll, py = y + vsram),
+ * so camera/scroll come for free; alpha 0 leaves the original VDP pixel
+ * (the sky becomes backdrop and HUD/player/enemies continue normally on top).
+ * Without the file, the render is identical to always. */
 
-/* Tamanho do mundo da cena em px — é o "gabarito" que o --dump-bg usa e que
- * define o fator do fundo (um PNG 4x = 4 * mundo é reduzido na amostra). */
+/* World size of the scene in px — it is the "template" that --dump-bg uses and that
+ * defines the background factor (a 4x PNG = 4 * world is reduced in the sample). */
 static void hd_bg_world_size(IntroHost *h, GaMachine *m, const char *scene,
                              int *w, int *hgt)
 {
@@ -1904,10 +1902,10 @@ static void hd_bg_world_size(IntroHost *h, GaMachine *m, const char *scene,
     }
 }
 
-/* Widescreen: informa ao render os limites do mundo da cena. No Stage 1 a
- * tira do mundo é $C202*16 x ($C226+$E0) px; nas outras cenas não há "mundo"
- * (o plano B é a tela) e o grampo fica desligado. É o que faz a área extra
- * mostrar a BORDA do mundo no começo/fim da fase em vez do plano enrolado. */
+/* Widescreen: informs the renderer the limits of the scene world. In Stage 1 the
+ * strip of the world is $C202*16 x ($C226+$E0) px; in other scenes there is no "world"
+ * (plane B is the screen) and the staple is disabled. It is what makes the extra area
+ * show the WORLD EDGE at the start/end of the stage instead of the rolled plane. */
 static void wide_world_update(IntroHost *h, GaMachine *m, u32 mode)
 {
     const char *scene = scene_name(mode, (u32)ga_read16(m, 0xFFFE2C));
@@ -1919,10 +1917,10 @@ static void wide_world_update(IntroHost *h, GaMachine *m, u32 mode)
 }
 
 
-/* Palavras esperadas do plano B pelo mapa da fase ($FF4000 + blocos $C214):
- * o VDP só aplica o fundo HD onde a VRAM ainda tem essas palavras. */
-/* Palavras do plano B do mundo da fase pelo mapa ($FF4000 + blocos $C214).
- * Devolve 1 e preenche buf (w*h células). */
+/* Expected words of plane B from the stage map ($FF4000 + blocks $C214):
+ * the VDP only applies HD background where VRAM still has these words. */
+/* Words of plane B of the stage world from the map ($FF4000 + blocks $C214).
+ * Returns 1 and fills buf (w*h cells). */
 static int bg_words(IntroHost *h, GaMachine *m, uint16_t *buf, int cap, int *w, int *hh)
 {
     int width, rows;
@@ -1950,9 +1948,9 @@ static int bg_words(IntroHost *h, GaMachine *m, uint16_t *buf, int cap, int *w, 
     return 1;
 }
 
-/* Fundo HD só onde o plano B da VRAM tem as palavras do trecho de onde a arte
- * foi feita (<cena>.ref, gravado pelo --dump-bg). Sem .ref: compara com o mapa
- * atual (protege só de escritas diretas, como a caixa de diálogo). */
+/* HD background only where plane B of VRAM has the words of the segment where the art
+ * was made (<scene>.ref, recorded by --dump-bg). Without .ref: compares with the
+ * current map (protects only from direct writes, like the dialogue box). */
 static void bg_expect_update(IntroHost *h, GaMachine *m)
 {
     static uint16_t buf[256 * 64];
@@ -2004,7 +2002,7 @@ static void hd_bg_scene_update(IntroHost *h, GaMachine *m, u32 mode)
         return;                               /* desligado ou PNG fixo */
     }
     if (scene && h->hd_bg_scene && !strcmp(h->hd_bg_scene, scene)) {
-        /* mesma cena: o mundo pode ter mudado (próxima cena do stage) */
+        /* same scene: the world may have changed (next scene of the stage) */
         int ww = 0, hh = 0;
         hd_bg_world_size(h, m, scene, &ww, &hh);
         vdp_hd_bg_set_world(&h->vdp, ww, hh);
@@ -2014,8 +2012,8 @@ static void hd_bg_scene_update(IntroHost *h, GaMachine *m, u32 mode)
     }
     if (!scene) {
         if (!h->hd_bg_scene)
-            return;                           /* cena sem fundo desde o início */
-        vdp_hd_bg_clear(&h->vdp);             /* não deixa o fundo da cena anterior */
+            return;                           /* scene without background from the start */
+        vdp_hd_bg_clear(&h->vdp);             /* does not leave the background of the previous scene */
         free(h->bg_ref); h->bg_ref = NULL;
         h->hd_bg_scene = NULL;
         vdp_hd_sky_stage1_set(&h->vdp, 0, 0);
@@ -2054,8 +2052,7 @@ static void hd_bg_scene_update(IntroHost *h, GaMachine *m, u32 mode)
 }
 
 
-/* Fundo por TRECHO: indexa <dir>/<cena>.png e <cena>_*.png (cada um com .ref) e, quando o mapa
- * da fase muda, carrega a variante cujo .ref mais combina com o trecho atual. */
+/* Background by TRECHO: indexes <dir>/<cena>.png and <cena>_*.png (each with .ref) and, when the level map changes, loads the variant whose .ref best matches the current section. */
 static void bg_variant_update(IntroHost *h, GaMachine *m)
 {
     static uint16_t buf[256 * 64];
@@ -2104,7 +2101,7 @@ static void bg_variant_update(IntroHost *h, GaMachine *m)
     if (!bg_words(h, m, buf, (int)(sizeof buf / sizeof buf[0]), &w, &hh)) return;
     for (int i = 0; i < w * hh; i++) hs = (hs ^ buf[i]) * 16777619u;
     hs = (hs ^ m->mode_entry) * 16777619u;
-    if (hs == h->var_maphash) return;              /* mapa igual: nada a fazer */
+    if (hs == h->var_maphash) return;              /* equal map: nothing to do */
     h->var_maphash = hs;
     for (int v = 0; v < h->nvar; v++) {
         long dif = 0;
@@ -2114,9 +2111,9 @@ static void bg_variant_update(IntroHost *h, GaMachine *m)
     }
     if (best < 0 || bestd * 10 >= (long)w * hh ||
         m->mode_entry == 0x2712 || m->mode_entry == 0x5a94) {
-        /* O mapa atual pode ser de OUTRA cena: a fase bônus (magia na hora certa,
-         * saída secreta) reaproveita o mapa da fase 1. Procura o .ref de qualquer
-         * cena que case com o mapa e usa a arte dele. */
+        /* The current map may be from ANOTHER scene: the bonus level (magic at the right time,
+         * secret exit) reuses the map from level 1. Look for the .ref of any
+         * scene that matches the map and uses its art. */
         DIR *d = opendir(h->hd_bg_dir);
         struct dirent *e;
         char pick[1100], pickn[1100];
@@ -2159,7 +2156,7 @@ static void bg_variant_update(IntroHost *h, GaMachine *m)
             char pngp[1100];
             if ((m->mode_entry == 0x2712 || m->mode_entry == 0x5a94) &&
                 pickn[0] && bgdn == 0)
-                snprintf(pngp, sizeof pngp, "%s", pickn);   /* bônus noturno: arte da noite */
+                snprintf(pngp, sizeof pngp, "%s", pickn);   /* night bonus: night art */
             else
                 snprintf(pngp, sizeof pngp, "%s", pick2);
             pngp[strlen(pngp) - 4] = 0;
@@ -2186,14 +2183,13 @@ static void bg_variant_update(IntroHost *h, GaMachine *m)
     }
 }
 
-/* ---- liga/desliga o HD em tempo de execução (F2/F3/F4) ---------------------
- * O pacote de texturas e o fundo em PNG podem ser soltos/recarregados sem
- * reiniciar: desligar chama `vdp_hd_tex_clear`/`vdp_hd_bg_clear` e o render
- * volta a ser o do console (paridade byte a byte); ligar de novo zera a cena
- * carregada para o `hd_*_scene_update` do próximo VBlank recarregar o pacote
- * da CENA ATUAL — a troca automática por cena continua valendo. `kind`:
- * 2 = texturas + fundo (F2/--hd-toggle-at), 3 = só o fundo (F3), 4 = só as
- * texturas (F4). */
+/* ---- toggle HD on/off at runtime (F2/F3/F4) ---------------------
+ * The texture pack and background in PNG can be dropped/reloaded without
+ * restarting: off calls `vdp_hd_tex_clear`/`vdp_hd_bg_clear` and the render
+ * returns to the console's (byte-by-byte parity); on again clears the scene
+ * loaded for the `hd_*_scene_update` of the next VBlank to reload the pack
+ * of the CURRENT SCENE — automatic scene switching still applies. `kind`:
+ * 2 = textures + background (F2/--hd-toggle-at), 3 = background only (F3), 4 = textures only (F4). */
 
 /* Recarrega (ou solta) os pacotes conforme o estado ligado/desligado. */
 static void hd_apply(IntroHost *h)
@@ -2204,7 +2200,7 @@ static void hd_apply(IntroHost *h)
     } else if (h->hd_atlas_fixed) {
         int n = 0;
         vdp_hd_tex_clear(&h->vdp);
-        h->hd_tex_scene = NULL;            /* atlas fixo: não troca por cena */
+        h->hd_tex_scene = NULL;            /* fixed atlas: does not switch per scene */
         if (h->hd_tex_fixed && h->hd_tex_base)
             n = vdp_hd_tex_load_add(&h->vdp, h->hd_tex_base);
         n += vdp_hd_atlas_load_add(&h->vdp, h->hd_atlas_png, h->hd_atlas_keys);
@@ -2212,11 +2208,11 @@ static void hd_apply(IntroHost *h)
                n, h->hd_atlas_png, vdp_hd_atlas_scale(&h->vdp));
     } else if (h->hd_tex_fixed && h->hd_tex_base) {
         int n = vdp_hd_tex_load(&h->vdp, h->hd_tex_base);
-        h->hd_tex_scene = NULL;            /* pacote fixo: não troca por cena */
+        h->hd_tex_scene = NULL;            /* fixed packet: do not swap for scene */
         printf("[tex] pacote HD fixo: %d textura(s) de %s\n", n, h->hd_tex_base);
     } else {
         vdp_hd_tex_clear(&h->vdp);
-        h->hd_tex_scene = NULL;            /* o próximo VBlank recarrega a cena */
+        h->hd_tex_scene = NULL;            /* the next VBlank reloads the scene */
     }
     if (!h->hd_bg_on) {
         vdp_hd_bg_clear(&h->vdp);
@@ -2231,7 +2227,7 @@ static void hd_apply(IntroHost *h)
         h->hd_bg_scene = NULL;
     } else {
         vdp_hd_bg_clear(&h->vdp);
-        h->hd_bg_scene = NULL;             /* o próximo VBlank recarrega a cena */
+        h->hd_bg_scene = NULL;             /* the next VBlank reloads the scene */
     }
 }
 
@@ -2248,7 +2244,7 @@ static void hd_toggle(IntroHost *h, int kind)
         snprintf(h->hd_notice, sizeof h->hd_notice, "TEXTURAS HD: %s",
                  h->hd_tex_on ? "ON" : "OFF");
     } else {
-        /* F2: se os dois já estão ligados, desliga os dois; senão liga os dois */
+        /* F2: if both are already connected, disconnect both; otherwise connect both */
         on = !(h->hd_tex_on && h->hd_bg_on && !h->vdp.objhd_off);
         h->hd_tex_on = h->hd_bg_on = on;
         h->vdp.objhd_off = !on;
@@ -2261,8 +2257,8 @@ static void hd_toggle(IntroHost *h, int kind)
     cfg_note(h);                           /* persistente: F2/F3/F4 */
 }
 
-/* --hd-toggle-at: alterna o HD nos quadros pedidos (prova headless do F2 —
- * mesmo `hd_toggle` da tecla, então testa o caminho de código do host). */
+/* --hd-toggle-at: toggles the HD on requested frames (headless proof of F2 —
+ * same `hd_toggle` key path, so it tests the host code path). */
 static void hd_toggle_at_update(IntroHost *h)
 {
     while (h->hd_toggle_i < h->hd_toggle_n &&
@@ -2272,9 +2268,9 @@ static void hd_toggle_at_update(IntroHost *h)
     }
 }
 
-/* Aviso do F2/F3/F4 no canto superior esquerdo do quadro (some sozinho).
- * Desenhado só com janela: no `--dump` o framebuffer fica limpo para a
- * comparação pixel a pixel. */
+/* Warning about F2/F3/F4 in the upper left corner of the frame (disappears).
+ * Drawn only with window: in `--dump` the framebuffer stays clean for
+ * pixel-by-pixel comparison. */
 static void hd_notice_draw(IntroHost *h)
 {
     const int S = h->render_scale > 0 ? h->render_scale : 1;
@@ -2299,14 +2295,13 @@ static void hd_notice_draw(IntroHost *h)
                         0xFFFFFF00u, S);
 }
 
-/* ---- fumaça/poeira/neblina (mod; ver docs/MODS-FUMACA.md) ------------------
- * O sistema (src/core/ga_smoke.c) é só overlay: não escreve na RAM do jogo nem
- * nos objetos originais. Os EVENTOS saem do estado real do P1 ($FFD000) — correr
- * (estado $08 + |vx|), pular/pousar (bit5 do +$3 = "no ar"), magia (estado $3C)
- * e os objetos de efeito tipo $0A — e a neblina acompanha a câmera ($C210) com
- * parallax. F5 cicla desligado -> poeira -> poeira+neblina -> tudo; as chaves
- * smoke* do goldenaxe.cfg e as flags --smoke* ajustam tudo. Com o modo 0 o
- * render fica byte a byte igual ao do console. */
+/* ---- smoke/dust/fog (mod; see docs/MODS-FUMACA.md) ------------------
+ * The system (src/core/ga_smoke.c) is purely an overlay: it does not write to the game's RAM nor
+ * to the original objects. EVENTS are read from the real state of P1 ($FFD000) — running
+ * (state $08 + |vx|), jumping/landing (bit5 of +$3 = "in air"), magic (state $3C)
+ * and effect objects of type $0A — and the fog follows the camera ($C210) with
+ * parallax. F5 cycles off -> dust -> dust+fog -> all; the smoke* keys in goldenaxe.cfg and the flags --smoke* adjust everything. With mode 0 the
+ * render is byte-for-byte identical to the console. */
 
 /* Aplica o estado efetivo (modo/intensidade/camada/mistura) no sistema. */
 static void smoke_apply(IntroHost *h)
@@ -2337,9 +2332,9 @@ static void smoke_set_mode(IntroHost *h, int mode)
     cfg_note(h);                           /* persistente */
 }
 
-/* Itens do menu F1: intensidade (0..200) e camada da neblina (0..2). Aplicam
- * na hora no módulo (a mesma função do --smoke-intensity/--smoke-fog); quem
- * chama decide a persistência (cfg_note). */
+/* Menu F1 items: intensity (0..200) and fog layer (0..2). Applied
+ * immediately to the module (same function as --smoke-intensity/--smoke-fog);
+ * the caller decides persistence (cfg_note). */
 static void smoke_set_intensity(IntroHost *h, int pct)
 {
     if (pct < 0) pct = 0;
@@ -2382,8 +2377,8 @@ static void smoke_cycle(IntroHost *h)
     smoke_set_mode(h, m);
 }
 
-/* --smoke-toggle-at: alterna nos quadros pedidos (prova headless do F5 —
- * mesmo `smoke_cycle` da tecla). */
+/* --smoke-toggle-at: toggles on the requested frames (headless proof of F5 —
+ * same `smoke_cycle` as the key). */
 static void smoke_toggle_at_update(IntroHost *h)
 {
     while (h->smoke_toggle_i < h->smoke_toggle_n &&
@@ -2393,9 +2388,9 @@ static void smoke_toggle_at_update(IntroHost *h)
     }
 }
 
-/* Lê o estado do jogo e alimenta os eventos. O P1 é o objeto tipo 8 em
- * $FFD000 (o mesmo que o $6BB6 anima); +$1C/+$18 são as coordenadas de TELA
- * do SAT (bias de 128 px) e o widescreen soma o xoff. */
+/* Reads the game state and feeds events. P1 is the type 8 object at
+ * $FFD000 (the same as the $6BB6 animation); +$1C/+18 are the SCREEN
+ * coordinates of the SAT (128 px bias) and widescreen adds the xoff. */
 static void smoke_update(IntroHost *h, GaMachine *m)
 {
     int i;
@@ -2404,8 +2399,8 @@ static void smoke_update(IntroHost *h, GaMachine *m)
         return;
     ga_smoke_camera(h->smoke, (s16)ga_read16(m, 0xFFC210),
                     (s16)ga_read16(m, 0xFFC218));
-    /* neblina só nas cenas de jogo (stage 1 e demo); no letreiro/título/
-     * seleção ela não aparece */
+    /* fog only in game scenes (stage 1 and demo); it does not appear on the title/sign
+     * selection screen */
     ga_smoke_set_fog_active(h->smoke,
                             (m->mode_entry == 0x001116 ||
                              m->mode_entry == 0x001808) ? 1 : 0);
@@ -2426,9 +2421,9 @@ static void smoke_update(IntroHost *h, GaMachine *m)
     }
     if (h->smoke_magic_window > 0)
         h->smoke_magic_window--;
-    /* magia: objetos de efeito recém-nascidos (o $0A do magic_spawn e os
-     * finalizadores $0F/$15/$16/$17/$18/$20... que a magia cria). A janela
-     * evita baforada em spawn normal de inimigos. */
+    /* magic: newly spawned effect objects (the $0A from magic_spawn and the
+     * terminators $0F/$15/$16/$17/$18/$20... that magic creates). The window
+     * prevents spewing during normal enemy spawning. */
     for (i = 0; i < 64; i++) {
         u32 a = 0xFFD000u + (u32)i * 0x80u;
         u8 t = (u8)(m->ram[a & 0xFFFF] & 0x7F);
@@ -2443,7 +2438,7 @@ static void smoke_update(IntroHost *h, GaMachine *m)
     }
 }
 
-/* Cria o sistema com a arte da pasta (ou a padrão gerada em memória). */
+/* Creates the system with the folder's art (or the default generated in memory). */
 static void smoke_init(IntroHost *h)
 {
     h->smoke = ga_smoke_create();
@@ -2460,22 +2455,22 @@ static void smoke_init(IntroHost *h)
            ga_smoke_tex_count(h->smoke));
 }
 
-/* ---- cena INTEIRA: plano B (mundo) + plano A compostos --------------------
- * O --dump-atlas monta uma FOLHA de tiles 8x8; o --dump-cena/--dump-mapa
- * monta o CENARIO INTEIRO da cena numa imagem so, na extensao total do mapa.
- * E' o mesmo espirito do --dump-bg, mas juntando os DOIS planos: o plano B
- * (o mundo, do mapa $FF4000 + tabela de blocos $C214) como fundo e o plano A
- * (HUD/letreiro, do nametable da VRAM) por cima, no alinhamento do nametable —
- * como o render faz. Onde os dois sao transparentes (indice 0) entra o
- * backdrop (R7) opaco, entao o PNG sai pronto para editar/upscalar de uma vez
- * no Gigapixel. Nada e' inventado: e' o estado REAL da ROM/VRAM/CRAM. */
+/* ---- FULL SCENE: composite of plane B (world) + plane A ------------------------
+ * The --dump-atlas command builds a SHEET of 8x8 tiles; the --dump-scene/--dump-map
+ * command builds the ENTIRE SCENE of the scene into a single image, covering the full map extent.
+ * It's the same spirit as --dump-bg, but combining the TWO planes: plane B
+ * (the world, from map $FF4000 + block table $C214) as the background and plane A
+ * (HUD/scrolling text, from the VRAM nametable) on top, aligned with the nametable —
+ * just like the renderer does. Where both are transparent (index 0), the
+ * opaque backdrop (R7) is inserted, so the PNG is ready to edit/upscale at once
+ * in Gigapixel. Nothing is invented: it's the REAL state of the ROM/VRAM/CRAM. */
 
 static void dump_mkdir(const char *dir);   /* definido mais abaixo */
 
-/* Buffer RGBA (malloc) com o plano B inteiro da cena. Stage: o mundo do mapa
- * da ROM ($C202 blocos x ($C226+$E0)/16 linhas) — a mesma montagem do
- * --dump-bg. Outras cenas: o nametable do plano B inteiro (nx*8 x ny*8).
- * Devolve 1 e preenche out/W/H; 0 em erro. */
+/* Buffer RGBA (malloc) with the entire B-stage of the scene. Stage: the world of the map
+ * of the ROM ($C202 blocks x ($C226+$E0)/16 lines) — the same assembly of
+ * --dump-bg. Other scenes: the nametable of the entire B-stage (nx*8 x ny*8).
+ * Returns 1 and fills out/W/H; 0 on error. */
 static int cena_build_plane_b(IntroHost *h, GaMachine *m, const char *scene,
                               uint32_t **out, int *W, int *H)
 {
@@ -2506,8 +2501,8 @@ static int cena_build_plane_b(IntroHost *h, GaMachine *m, const char *scene,
                 u8 code = m->ram[(0x4000 + cy * 128 + cx) & 0xFFFF];
                 u32 rec = bt + (u32)code * 8u;
                 const u8 *p;
-                /* tabela de blocos = 2x2 células: [0]=sup.esq [1]=sup.dir
-                 * [2]=inf.esq [3]=inf.dir (é o que o $F3A copia) */
+                /* block table = 2x2 cells: [0]=top.left [1]=top.right
+                 * [2]=bottom.left [3]=bottom.right (this is what $F3A copies) */
                 uint16_t words[4];
                 int k;
                 if (!h->rom || rec + 8u > (u32)h->rom_size)
@@ -2559,8 +2554,8 @@ static int cena_build_plane_b(IntroHost *h, GaMachine *m, const char *scene,
     return 1;
 }
 
-/* Buffer RGBA (malloc) com o plano A inteiro (nx*8 x ny*8), transparente
- * (alfa 0) onde o índice de cor é 0. */
+/* Buffer RGBA (malloc) with the A plane as integers (nx*8 x ny*8), transparent
+ * (alpha 0) where the color index is 0. */
 static int cena_build_plane_a(IntroHost *h, GaMachine *m,
                               uint32_t **out, int *W, int *H)
 {
@@ -2603,7 +2598,7 @@ static uint32_t vdp_backdrop_rgb(const Vdp *v)
         (uint16_t)((((v->reg[7] >> 4) & 3) * 16) + (v->reg[7] & 0x0F)));
 }
 
-/* Amplia por vizinho-mais-próximo (nearest) por um fator inteiro `f`. */
+/* Expands by nearest neighbor by an integer factor `f`. */
 static uint32_t *cena_scale_nearest(const uint32_t *src, int w, int h, int f)
 {
     uint32_t *dst;
@@ -2625,9 +2620,9 @@ static uint32_t *cena_scale_nearest(const uint32_t *src, int w, int h, int f)
     return dst;
 }
 
-/* README curto da cena inteira (uma vez por pasta): o fluxo "edite um PNG
- * só". Nome distinto do README.txt do atlas para não sobrescrever quando as
- * duas saídas caem na mesma pasta (dump\atlas\). */
+/* Short README for the entire scene (once per folder): the "edit a PNG
+ * only" flow. Distinct name from the atlas README.txt to avoid overwriting
+ * when both outputs land in the same folder (dump\atlas\). */
 static void dump_cena_readme(IntroHost *h, const char *scene, int W, int H,
                              int aw, int ah)
 {
@@ -2681,7 +2676,7 @@ static int dump_cena_write(IntroHost *h, GaMachine *m, const char *dir,
     dump_mkdir(dir);
     if (!cena_build_plane_b(h, m, scene, &b, &W, &H) || !b)
         return 0;
-    /* _B.png: o plano B cru (alfa 0 nos buracos), igual ao --dump-bg */
+    /* _B.png: raw plan B (alpha 0 in holes), same as --dump-bg */
     snprintf(path, sizeof path, "%s/%s_B.png", dir, scene);
     ga_png_write_rgba(path, b, W, H);
     /* _A.png: o plano A cru */
@@ -2691,7 +2686,7 @@ static int dump_cena_write(IntroHost *h, GaMachine *m, const char *dir,
     } else {
         a = NULL;
     }
-    /* composto: B como fundo, A por cima; backdrop opaco onde sobra alfa 0 */
+    /* composite: B as background, A on top; opaque backdrop where alpha is 0 */
     backdrop = vdp_backdrop_rgb(&h->vdp);
     for (y = 0; y < H; y++)
         for (x = 0; x < W; x++) {
@@ -2731,12 +2726,12 @@ static int dump_cena_write(IntroHost *h, GaMachine *m, const char *dir,
     return 1;
 }
 
-/* --dump-bg: grava <dir>/<cena>.png com o fundo da cena atual (sem HUD nem
- * sprites, direto da VRAM/CRAM/mapa). Stage 1 sai como a tira do mundo:
- * largura $C202 blocos x 16 px e altura ($C226 + $E0)/16 linhas x 16 px, com o
- * mapa $FF4000 e a tabela de blocos $C214 (endereço de ROM). As outras cenas
- * saem como o plano B inteiro (nx*8 x ny*8). Índice 0 = alfa 0 (no render, o
- * pixel continua o do VDP — é o que preserva os buracos de céu/backdrop). */
+/* --dump-bg: saves <dir>/<scene>.png with the current scene's background (no HUD nor
+ * sprites, directly from VRAM/CRAM/map). Stage 1 outputs as the world strip:
+ * width $C202 blocks x 16 px and height ($C226 + $E0)/16 lines x 16 px, with the
+ * map $FF4000 and the block table $C214 (ROM address). The other scenes
+ * output as the entire Plan B (nx*8 x ny*8). Index 0 = alpha 0 (no render, the
+ * pixel remains the VDP's — it's what preserves sky/backdrop holes). */
 static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
                          const char *scene)
 {
@@ -2748,7 +2743,7 @@ static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
         return 0;
 #ifdef _WIN32
     snprintf(cmd, sizeof cmd, "if not exist \"%s\" mkdir \"%s\"", dir, dir);
-    if (system(cmd) != 0) { /* o fopen abaixo falha se não der */ }
+    if (system(cmd) != 0) { /* the fopen below fails if it does not succeed */ }
 #endif
     if (!strncmp(scene, "stage", 5)) {
         int width = ga_read16(m, 0xFFC202);
@@ -2770,8 +2765,8 @@ static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
                 u8 code = m->ram[(0x4000 + cy * 128 + cx) & 0xFFFF];
                 u32 rec = bt + (u32)code * 8u;
                 const u8 *p;
-                /* tabela de blocos = 2x2 células: [0]=sup.esq [1]=sup.dir
-                 * [2]=inf.esq [3]=inf.dir (é o que o $F3A copia) */
+                /* block table = 2x2 cells: [0]=top.left [1]=top.right
+                 * [2]=bottom.left [3]=bottom.right (this is what $F3A copies) */
                 uint16_t words[4];
                 int k;
                 if (!h->rom || rec + 8u > (u32)h->rom_size)
@@ -2822,7 +2817,7 @@ static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
     }
     free(rgba);
     printf("[bg] %s: %dx%d -> %s\n", scene, W, H, path);
-    {   /* <cena>.ref: palavras do plano B deste trecho (a arte HD só vale nelas) */
+    {   /* <cena>.ref: words of plan B for this section (HD art only valid in them) */
         static uint16_t wb[256 * 64];
         int rw, rh;
         if (!strncmp(scene, "stage", 5) &&
@@ -2840,9 +2835,9 @@ static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
             }
         }
     }
-    /* gabarito do mundo ao lado do PNG: um fundo HD pode ser um múltiplo
-     * inteiro (ex.: 4x = 6144x896) — o render deriva o fator e reduz para o
-     * mundo sem esticar (ver docs/MODS-FUNDO.md). */
+    /* World mask next to the PNG: an HD background can be an integer
+     * multiple (e.g., 4x = 6144x896) — the renderer derives the factor and
+     * reduces it to the world without stretching (see docs/MODS-FUNDO.md). */
     {
         char txt[1024];
         FILE *f;
@@ -2862,22 +2857,21 @@ static int dump_bg_write(IntroHost *h, GaMachine *m, const char *dir,
     return 1;
 }
 
-/* Cria a pasta do dump se ela ainda não existir (o --dump-atlas novo não
- * grava os tiles 8x8, então não há mais o mkdir que o flush fazia de brinde). */
+/* Creates the dump folder if it doesn't already exist (--dump-atlas new no longer writes 8x8 tiles, so there is no longer the mkdir that flush used to provide for free). */
 static void dump_mkdir(const char *dir)
 {
 #ifdef _WIN32
     char cmd[1400];
     snprintf(cmd, sizeof cmd, "if not exist \"%s\" mkdir \"%s\"", dir, dir);
-    if (system(cmd) != 0) { /* o fopen abaixo falha se não der */ }
+    if (system(cmd) != 0) { /* the fopen below fails if it does not succeed */ }
 #else
     char cmd[1400];
     snprintf(cmd, sizeof cmd, "mkdir -p \"%s\"", dir);
-    if (system(cmd) != 0) { /* o fopen abaixo falha se não der */ }
+    if (system(cmd) != 0) { /* the fopen below fails if it does not succeed */ }
 #endif
 }
 
-/* README curto do --dump-atlas (uma vez por pasta): o fluxo "edite um PNG só". */
+/* Short README for --dump-atlas (once per folder): the "edit a PNG only" flow. */
 static void dump_atlas_readme(IntroHost *h)
 {
     char rp[1200];
@@ -2909,8 +2903,8 @@ static void dump_atlas_readme(IntroHost *h)
     h->atlas_readme_done = 1;
 }
 
-/* --dump-tiles: modo antigo — grava os PNGs 8x8 por cena em `<dir>/<cena>/`
- * e monta UM atlas por cena (1x + 4x) a partir desses arquivos. */
+/* --dump-tiles: legacy mode — writes 8x8 PNGs per scene in `<dir>/<scene>/`
+ * and builds ONE atlas per scene (1x + 4x) from those files. */
 static void dump_atlas_build(IntroHost *h, const char *src_dir,
                              const char *scene)
 {
@@ -2934,9 +2928,9 @@ static void dump_atlas_build(IntroHost *h, const char *src_dir,
     dump_atlas_readme(h);
 }
 
-/* --dump-atlas: monta o atlas direto das chaves coletadas na VRAM (sem a
- * pasta <cena>/). O atlas da rodada anterior na mesma pasta entra junto, então
- * as sessões acumulam num diretório que só tem os 3 arquivos + README. */
+/* --dump-atlas: builds the atlas directly from the keys collected in VRAM (without the
+ * <scene>/ folder). The atlas from the previous round in the same folder is included, so
+ * sessions accumulate in a directory that only contains the 3 files + README. */
 static void dump_atlas_build_mem(IntroHost *h, const char *scene)
 {
     char ap[1200], a4[1200], ak[1200], pasta[1200];
@@ -2958,9 +2952,9 @@ static void dump_atlas_build_mem(IntroHost *h, const char *scene)
     dump_atlas_readme(h);
 }
 
-/* --dump-chars: grava os PNGs dos sprites dos atores (formato de chave do
- * pacote HD: p<padrao>_pal<paleta>_f<flip>.png) + keys.txt com a lista de
- * atores vivos + README.txt com o passo a passo de edição. */
+/* --dump-chars: saves PNGs of actor sprites (HD package key format:
+ * p<pattern>_pal<palette>_f<flip>.png) + keys.txt with the list of
+ * living actors + README.txt with the editing step-by-step. */
 static void dump_chars_flush(IntroHost *h, GaMachine *m)
 {
     char path[1200];
@@ -2969,8 +2963,7 @@ static void dump_chars_flush(IntroHost *h, GaMachine *m)
 
     n = vdp_hd_tex_dump_flush(&h->vdp, h->dump_chars_dir, NULL);
     if (h->dump_magic) {
-        /* a magia de tela cheia é arte de PLANO (plano A): despeja também os
-         * padrões de plano vistos na janela, no mesmo pacote. */
+        /* full-screen magic is PLANO (plane A) art: it also dumps the plane patterns seen in the window into the same package. */
         int np = vdp_hd_tex_dump_flush_planes(&h->vdp, h->dump_chars_dir);
         printf("[magic] %d sprite(s) + %d padrao(oes) de plano -> %s\n",
                n, np, h->dump_chars_dir);
@@ -3041,14 +3034,14 @@ static void dump_chars_flush(IntroHost *h, GaMachine *m)
         dump_atlas_build(h, h->dump_chars_dir, "chars");
 }
 
-/* ---- --dump-sprites: o sprite INTEIRO (SAT) montado + metadados ------------
- * O que o usuário edita/upscala aqui é a figura inteira (todos os tiles na
- * posição, com a paleta da CRAM, o flip resolvido e alfa 0 onde transparente),
- * não os tiles 8x8 picados. Cada sprite composto vira <nome>.png + <nome>.json;
- * o `sprite_split` recorta o PNG editado de volta nos tiles do pacote HD.
- * O nome é estável e legível: <personagem>_a<ação>_q<quadro>_<arte>.png
- * (ax/tyris/gilius = jogador; inim<tipo> = inimigo; hud = sem ator; a arte é
- * o endereço do quadro de animação, o que separa poses com mesma ação). */
+/* ---- --dump-sprites: the ENTIRE (SAT) sprite + metadata mounted --------
+ * What the user edits/up-scales here is the whole figure (all tiles at
+ * the position, with the CRAM palette, flips resolved, and alpha 0 where transparent),
+ * not the 8x8 chopped tiles. Each composed sprite becomes <name>.png + <name>.json;
+ * `sprite_split` cuts the edited PNG back into the HD package tiles.
+ * The name is stable and readable: <character>_a<action>_q<frame>_<art>.png
+ * (ax/tyris/gilius = player; inim<type> = enemy; hud = no actor; the art is
+ * the animation frame address, which separates poses with the same action). */
 
 static const char *sprite_char_name(u8 ch)
 {
@@ -3056,8 +3049,8 @@ static const char *sprite_char_name(u8 ch)
     return (ch < 3) ? nomes[ch] : "char";
 }
 
-/* FNV-1a da geometria + conteúdo dos tiles: dedup de poses (o mesmo quadro de
- * animação aparece em vários VBlanks seguidos e só o primeiro é gravado). */
+/* FNV-1a of geometry + tile content: pose dedup (the same animation frame appears
+ * in several VBlanks in a row and only the first is recorded). */
 static uint32_t sprite_signature(const VdpSpriteTile *t, int n)
 {
     uint32_t h = 2166136261u;
@@ -3081,11 +3074,11 @@ static uint32_t sprite_signature(const VdpSpriteTile *t, int n)
     return h ? h : 1u;
 }
 
-/* Slot do objeto dono da célula `index` da SAT pelo rastro de emissão
- * (ga_objects.c: obj_emit_cells registra [first, first+count) por objeto).
- * É o agrupamento correto: a figura usa SÓ os sprites que aquele objeto
- * escreveu, sem adivinhar por proximidade. Devolve -1 sem rastro no quadro
- * (ex.: cena desenhada sem o motor de objetos). */
+/* Slot of the object owner of the SAT cell `index` by the emission trail
+ * (ga_objects.c: obj_emit_cells registers [first, first+count) per object).
+ * This is the correct grouping: the figure uses ONLY the sprites that that object
+ * wrote, without guessing by proximity. Returns -1 without a trail in the frame
+ * (e.g., a scene drawn without the object engine). */
 static int sprite_slot_by_oam(const GaMachine *m, int index)
 {
     int i;
@@ -3098,9 +3091,9 @@ static int sprite_slot_by_oam(const GaMachine *m, int index)
     return -1;
 }
 
-/* Slot do ator do sprite. 1º pelo rastro da SAT (o objeto que emitiu a
- * célula); sem rastro, cai na heurística antiga: o ator mais próximo do pé
- * do sprite (posição de tela) ou -1 (HUD). */
+/* Slot of the sprite actor. 1st by the SAT trail (the object that emitted the
+ * cell); without a trail, falls back to the old heuristic: the closest actor to the
+ * sprite's foot (screen position) or -1 (HUD). */
 static int sprite_actor_slot(IntroHost *h, GaMachine *m, const VdpSprite *s)
 {
     int i, best = -1, bestd = 64 * 64;
@@ -3130,8 +3123,8 @@ static int sprite_actor_slot(IntroHost *h, GaMachine *m, const VdpSprite *s)
     return best;
 }
 
-/* Nome legível + estado do ator do slot (-1 = HUD/efeito). Devolve a posição
- * de tela do ator em ax/ay (0/0 quando não há ator). */
+/* Readable name + state of the slot's actor (-1 = HUD/effect). Returns the
+ * actor's screen position in ax/ay (0/0 when there is no actor). */
 static void sprite_actor_info(IntroHost *h, GaMachine *m, int slot, char *nome,
                               size_t nnome, int *tipo, int *anim, int *acao,
                               u32 *arte, int *ax, int *ay)
@@ -3145,14 +3138,14 @@ static void sprite_actor_info(IntroHost *h, GaMachine *m, int slot, char *nome,
         u32 a = 0xFFD000u + (u32)slot * 0x80u;
         *ax = (int)(int16_t)ga_read16(m, a + 0x1C) - 128 + h->wide;
         *ay = (int)(int16_t)ga_read16(m, a + 0x18) - 128;
-        /* bit7 do tipo = objeto ativo; o nome/JSON usam o tipo SEM ele, igual
-         * às ondas do stage ($38, $46, $4F, $1E, $1D, $3F/$40/$41...) */
+        /* bit7 of the type = active object; the name/JSON use the type WITHOUT it, just
+         * like the stage waves ($38, $46, $4F, $1E, $1D, $3F/$40/$41...) */
         *tipo = m->ram[a & 0xFFFF] & 0x7F;
         *anim = m->ram[(a + 0x14) & 0xFFFF];
         *acao = m->ram[(a + 0x42) & 0xFFFF] & 0x7F;
         *arte = ga_read32(m, a + 0x0A);
-        /* só os objetos de JOGADOR (tipo 8) recebem o nome do personagem; o
-         * resto (águia do título, inimigos) vira inim<tipo> */
+        /* only PLAYER objects (type 8) receive the character name; the
+         * rest (title eagle, enemies) becomes inim<type> */
         if (slot < 2 && *tipo == 8)
             snprintf(nome, nnome, "%s",
                      sprite_char_name(m->ram[slot == 0 ? 0xFE83 : 0xFE93]));
@@ -3161,24 +3154,24 @@ static void sprite_actor_info(IntroHost *h, GaMachine *m, int slot, char *nome,
     }
 }
 
-/* Um ator é desenhado como VÁRIAS entradas da SAT (cabeça, tronco, pernas...).
- * O grupo junta os sprites do MESMO ator no quadro e a figura inteira sai da
- * bounding box deles — é a "pose completa" que o usuário edita/upscala. */
+/* An actor is drawn as MULTIPLE SAT entries (head, torso, legs...).
+ * The group joins the sprites of the SAME actor in the frame and the whole figure
+ * exits their bounding box — it's the "complete pose" that the user edits/up-scales. */
 #define SPR_GROUP_MAX   80
 #define SPR_GROUP_SPR   80
 #define SPR_GROUP_TILES 1280
-#define SPR_GROUP_GAP   3      /* folga (px) das componentes conexas do grupo */
+#define SPR_GROUP_GAP   3      /* gap (px) of the connected components of the group */
 #define SPR_GROUP_GAP_PX 2     /* folga (px) do corte fino PIXEL a pixel      */
 
 typedef struct SpriteGroup {
     int slot;              /* ator (0..63) ou -1 = HUD/efeito        */
-    int traced;            /* todos os sprites tem dono exato na SAT */
-    int x0, y0, x1, y1;    /* bounding box em px de tela             */
+    int traced;            /* all sprites have an exact owner in the SAT */
+    int x0, y0, x1, y1;    /* bounding box in screen px             */
     VdpSprite sp[SPR_GROUP_SPR];
     int n;
 } SpriteGroup;
 
-/* Cria o diretório (um nível) se ainda não existir. */
+/* Creates the directory (one level) if it doesn't exist yet. */
 static void ensure_dir(const char *dir)
 {
 #ifdef _WIN32
@@ -3186,15 +3179,15 @@ static void ensure_dir(const char *dir)
     if (dir_exists(dir))
         return;
     snprintf(cmd, sizeof cmd, "if not exist \"%s\" mkdir \"%s\"", dir, dir);
-    if (system(cmd) != 0) { /* o fopen abaixo falha se nao der */ }
+    if (system(cmd) != 0) { /* the fopen below fails if it doesn't */ }
 #else
     (void)dir;
 #endif
 }
 
-/* keys.txt da subpasta do ator (ax/tyris/gilius/inimigos/hud): abre uma vez
- * por janela e devolve o FILE* para append (o cabeçalho só na 1a vez). NULL
- * se não deu. As rodadas seguintes (mesma pasta) só acrescentam. */
+/* actor's subfolder keys.txt (ax/tyris/gilius/enemies/hud): opens once
+ * per window and returns the FILE* for append (header only on the 1st time). NULL
+ * if it failed. Subsequent rounds (same folder) only add. */
 static FILE *sprite_sub_keys(IntroHost *h, const char *sub)
 {
     char path[1500];
@@ -3226,10 +3219,10 @@ static FILE *sprite_sub_keys(IntroHost *h, const char *sub)
     return f;
 }
 
-/* Abre a pasta da janela: cria, escreve keys.txt e zera o dedup. `scene` entra
- * no cabeçalho/JSON; `dir` é a pasta efetiva (no modo por cena é
- * <base>/<cena>). Cada figura vai para a subpasta do ator (ax/tyris/gilius,
- * inimigos, hud), com keys.txt próprio. */
+/* Opens the window's folder: creates, writes keys.txt, and resets dedup. `scene` enters
+ * the header/JSON; `dir` is the effective folder (in scene mode it's
+ * <base>/<scene>). Each figure goes to the actor's subfolder (ax/tyris/gilius,
+ * enemies, hud), with its own keys.txt. */
 static void dump_sprites_open(IntroHost *h, const char *dir, const char *scene,
                               int frames)
 {
@@ -3270,7 +3263,7 @@ static void dump_sprites_open(IntroHost *h, const char *dir, const char *scene,
     printf("[sprites] cena %s: %d quadros -> %s\n", scene, frames, dir);
 }
 
-/* Janela do modo legado: uma pasta só, cobrindo o Stage 1. */
+/* Legacy mode window: a single folder, covering Stage 1. */
 static void dump_sprites_begin(IntroHost *h)
 {
     if (!h->dump_sprites_dir || h->sprites_window)
@@ -3279,9 +3272,9 @@ static void dump_sprites_begin(IntroHost *h)
                       h->sprites_frames_arg > 0 ? h->sprites_frames_arg : 2500);
 }
 
-/* Janela do --dump-sprites-cena: uma subpasta por cena (title/select/
- * stage1/stage2). O título/seleção têm poucas poses estáveis (900 quadros
- * bastam); o stage cobre as ondas e os casts de magia. */
+/* --dump-sprites-cena window: a subfolder per scene (title/select/
+ * stage1/stage2). The title/selection have few stable poses (900 frames
+ * are enough); the stage covers the waves and magic casts. */
 static void dump_sprites_begin_scene(IntroHost *h, const char *scene)
 {
     char dir[1200];
@@ -3299,7 +3292,7 @@ static void dump_sprites_begin_scene(IntroHost *h, const char *scene)
     dump_sprites_open(h, dir, scene, frames);
 }
 
-/* Fecha a janela e grava os READMEs (raiz + um por subpasta de ator). */
+/* Closes the window and saves the READMEs (root + one per actor subfolder). */
 static void dump_sprites_end(IntroHost *h)
 {
     static const char *cats[] = { "ax", "tyris", "gilius", "inimigos", "hud" };
@@ -3382,8 +3375,8 @@ static void dump_sprites_end(IntroHost *h)
     h->sprites_scene = NULL;
 }
 
-/* Monta a figura inteira do grupo (todos os sprites do ator na posição) e
- * devolve RGBA (malloc) + tamanho. Alfa 0 onde nenhum sprite pinta. */
+/* Builds the entire figure of the group (all sprites of the actor at the position) and
+ * returns RGBA (malloc) + size. Alpha is 0 where no sprite paints. */
 static uint32_t *sprite_group_compose(IntroHost *h, const SpriteGroup *g,
                                       int *out_w, int *out_h)
 {
@@ -3403,7 +3396,7 @@ static uint32_t *sprite_group_compose(IntroHost *h, const SpriteGroup *g,
         for (y = 0; y < sh; y++)
             for (x = 0; x < sw; x++) {
                 uint32_t c = sp_rgba[(size_t)y * (size_t)sw + (size_t)x];
-                if ((c >> 24) & 0xFF)       /* não apaga o que já foi pintado */
+                if ((c >> 24) & 0xFF)       /* do not erase what has already been painted */
                     rgba[(size_t)(oy + y) * (size_t)W + (size_t)(ox + x)] = c;
             }
         free(sp_rgba);
@@ -3413,11 +3406,10 @@ static uint32_t *sprite_group_compose(IntroHost *h, const SpriteGroup *g,
     return rgba;
 }
 
-/* Corte fino PIXEL a pixel: mantém só os sprites cujos pixels estão
- * majoritariamente no componente principal (mask) e recalcula a bbox do grupo.
- * As caixas dos sprites podem se tocar com folga e os pixels não — era o caso
- * do salto da Tyris, em que a caixa do corpo encostava na do martelo do
- * inimigo e o corte por caixas mantinha os dois. Devolve o nº de sprites. */
+/* Thin PIXEL-by-PIXEL cut: keeps only sprites whose pixels are mostly in the main component (mask) and recalculates the group's bbox.
+ * Sprite boxes may touch with clearance and pixels do not — this was the case
+ * of Tyris's jump, where the body box touched the hammer box of the
+ * enemy and the box-based cut kept both. Returns the number of sprites. */
 static int sprite_group_filter(IntroHost *h, SpriteGroup *g, const uint8_t *mask,
                                int W, int H, int gx0, int gy0)
 {
@@ -3464,9 +3456,9 @@ static int sprite_group_filter(IntroHost *h, SpriteGroup *g, const uint8_t *mask
     return n;
 }
 
-/* Aplica a máscara do componente principal e recorta a figura para a bbox
- * nova (g->x0/y0..x1/y1). Devolve o RGBA recortado (malloc; o chamador libera
- * o `rgba` original). */
+/* Applies the main component mask and crops the figure to the new bbox
+ * (g->x0/y0..x1/y1). Returns the cropped RGBA (malloc; the caller frees
+ * the `rgba` original). */
 static uint32_t *sprite_group_crop(const uint32_t *rgba, const uint8_t *mask,
                                    int W, int H, int ox, int oy,
                                    const SpriteGroup *g, int *out_w, int *out_h)
@@ -3493,8 +3485,8 @@ static uint32_t *sprite_group_crop(const uint32_t *rgba, const uint8_t *mask,
     return crop;
 }
 
-/* $C000/R2: HUD, textos e efeitos do plano A nao pertencem a SAT. Exporta
- * o plano como figura recortada, com as mesmas chaves/masks do sprite_split. */
+/* $C000/R2: HUD, texts, and effects of plane A do not belong to SAT. Export
+ * the plane as a cutout figure, with the same keys/masks as sprite_split. */
 static void dump_hud_frame(IntroHost *h, GaMachine *m)
 {
     VdpSpriteTile *tiles;
@@ -3572,7 +3564,7 @@ seen:
     free(tiles);
 }
 
-/* Grava as FIGURAS INTEIRAS novas do quadro (dedup por assinatura). */
+/* Writes the new FULL FIGURES from the frame (dedup by signature). */
 static void dump_sprites_frame(IntroHost *h, GaMachine *m)
 {
     VdpSprite spr[80];
@@ -3589,8 +3581,8 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
         for (gi = 0; gi < ng; gi++) {
             if (g[gi].slot != slot)
                 continue;
-            /* no modo por cena, sprites SEM ator (HUD, seleção, título) viram
-             * figuras separadas por proximidade em vez de um grupo único */
+            /* in scene mode, sprites WITHOUT an actor (HUD, selection, title) become
+             * separate figures based on proximity instead of a single group */
             if (h->dump_sprites_cena && slot < 0) {
                 const int folga = 16;
                 if (spr[i].x > g[gi].x1 + folga ||
@@ -3636,17 +3628,17 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
         const char *sub;
         FILE *f, *sk;
 
-        /* nome/estado do ator ANTES de montar: a âncora (pé) decide o
-         * componente principal do corte fino (ver sprite_group_crop) */
+        /* actor name/state BEFORE mounting: the anchor (foot) decides the
+         * main component of the thin crop (see sprite_group_crop) */
         sprite_actor_info(h, m, g[gi].slot, nome, sizeof nome, &tipo, &anim,
                           &acao, &arte, &ax, &ay);
         if (g[gi].slot < 0)
-            ax = ay = -100000;      /* HUD/efeito: sem âncora, vale a área */
+            ax = ay = -100000;      /* HUD/effect: no anchor, area is valid */
 
-        /* corte fino PIXEL a pixel: compõe a figura inteira, acha o
-         * componente principal (âncora ou maior), descarta os sprites de
-         * outros atores e recorta. Sem folga de alocação, mantém o grupo
-         * inteiro (não perde o quadro). */
+        /* Fine PIXEL-by-PIXEL cut: composes the entire figure, finds the
+         * main component (anchor or largest), discards sprites of other
+         * actors, and crops. No allocation slack, keeps the whole group
+         * intact (doesn't lose the frame). */
         rgba = sprite_group_compose(h, &g[gi], &W, &H);
         if (!rgba)
             continue;
@@ -3671,7 +3663,7 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
                 free(mask);
             }
         }
-        /* prova no JSON/keys: a figura final tem 1 componente (folga 2 px) */
+        /* proof in JSON/keys: the final figure has 1 component (gap 2 px) */
         {
             int *lab = malloc((size_t)W * (size_t)H * sizeof *lab);
             if (lab) {
@@ -3697,20 +3689,20 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
             continue;
         }
         sig = sprite_signature(gt, nt);
-        /* Mesmo desenho pode pertencer a outro ator/acao; ambos precisam
-         * de metadados proprios. A CRAM acima separa recoloracoes. */
+        /* The same drawing may belong to another actor/action; both need
+         * their own metadata. The CRAM above separates recolorings. */
         sig = (sig ^ (uint32_t)tipo) * 16777619u;
         sig = (sig ^ (uint32_t)acao) * 16777619u;
         for (k = 0; nome[k]; k++) sig = (sig ^ (uint8_t)nome[k]) * 16777619u;
         if (!sig) sig = 1;
         if (ncur < (int)(sizeof cur / sizeof cur[0]))
             cur[ncur++] = sig;
-        /* confirma a pose no quadro anterior: os primeiros quadros do
-         * streaming de animação têm o corpo incompleto (a VRAM ainda está
-         * recebendo os padrões) e não viram arquivo. Poses curtas (dano,
-         * morte) podem durar UM quadro só: uma pose NOVA com componente
-         * única (comps == 1, sem ilhas) entra mesmo sem a confirmação; a
-         * checagem de fragmento por componente conexa continua valendo. */
+        /* Confirms pose from the previous frame: the first frames of the
+         * animation stream have an incomplete body (VRAM is still
+         * receiving patterns) and don't become a file. Short poses (damage,
+         * death) can last ONE frame only: a NEW pose with a single component
+         * (comps == 1, no islands) enters even without confirmation; the
+         * fragment check per connected component still applies. */
         for (k = 0; k < h->sprites_prev_n; k++)
             if (h->sprites_prev[k] == sig)
                 break;
@@ -3721,17 +3713,17 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
                     break;
             if (k < h->sprites_sig_n) {
                 free(rgba);
-                continue;                       /* pose já gravada */
+                continue;                       /* pose already recorded */
             }
             if (!confirmado && comps != 1 && !g[gi].traced) {
                 free(rgba);
-                continue;   /* fragmento de streaming sem confirmação */
+                continue;   /* streaming fragment without confirmation */
             }
         }
         snprintf(base, sizeof base, "%s_a%02X_q%02d_%06X_s%08X", nome, acao, anim,
                  (unsigned)arte, (unsigned)sig);
         snprintf(arquivo, sizeof arquivo, "%s.png", base);
-        /* árvore por ator: ax/tyris/gilius, inimigos (por tipo no nome) e hud */
+        /* tree per actor: ax/tyris/gilius, enemies (by type in name) and hud */
         sub = vdp_sprite_actor_folder(nome);
         snprintf(subdir, sizeof subdir, "%s/%s", h->sprites_dir, sub);
         ensure_dir(subdir);
@@ -3821,14 +3813,14 @@ static void dump_sprites_frame(IntroHost *h, GaMachine *m)
         dump_sprites_end(h);
 }
 
-/* --stage-wave "N@Q,...": hook de teste do dump que força uma onda do Stage 1
- * pelo caminho real: $C26E = entrada da onda no script $379E2 (4 bytes por
- * onda: palavra-gatilho + índice), $C210/$C21E = câmera/hscroll do gatilho e a
- * fila $C27A/inimigos vivos são limpos para a onda entrar na hora. Dispara uma
- * vez por onda, no quadro Q contado do 1º VBlank do Stage 1 (use Q > ~1600
- * para cair depois do letreiro/chegada). Sem efeito fora do modo dump. A onda
- * 8 do Stage 1 são os dois brutamontes verdes ($3F) + $37 + $4F + $31 (os
- * $40/$41 não nascem no Stage 1). */
+/* --stage-wave "N@Q,...": test hook for the dump that forces a Stage 1
+ * wave along the real path: $C26E = wave input in script $379E2 (4 bytes per
+ * wave: trigger word + index), $C210/$C21E = camera/hscroll of the trigger and
+ * the $C27A/enemy queue is cleared for the wave to enter immediately. Fires once
+ * per wave, on frame Q counted from the 1st VBlank of Stage 1 (use Q > ~1600
+ * to drop after the banner/arrival). No effect outside dump mode. The Stage 1
+ * wave 8 are the two green brutes ($3F) + $37 + $4F + $31 (the $40/$41
+ * don't spawn in Stage 1). */
 static void stage_wave_at_update(IntroHost *h, GaMachine *m)
 {
     int i;
@@ -3847,8 +3839,8 @@ static void stage_wave_at_update(IntroHost *h, GaMachine *m)
         u32 addr;
         u16 trig;
         if (h->stage_wave[i].post && h->count >= h->stage_wave[i].post) {
-            /* onda 8: o $3F espera $C26C <= 2; limpa os acompanhantes
-             * ($37/$31/$4F) e deixa só os dois brutamontes verdes */
+            /* wave 8: waits for $C26C <= 2; clears the followers
+             * ($37/$31/$4F) and leaves only the two green brutes */
             int k, vivos = 0;
             for (k = 0; k < 8; k++) {
                 u8 t = m->ram[0xD100 + k * 0x80] & 0x7F;
@@ -3882,11 +3874,11 @@ static void stage_wave_at_update(IntroHost *h, GaMachine *m)
         }
         trig = ga_read16(m, addr);
         ga_write32(m, 0xFFC26E, addr);
-        ga_write16(m, 0xFFC210, trig);            /* câmera B (16.16)        */
+        ga_write16(m, 0xFFC210, trig);            /* camera B (16.16)        */
         ga_write16(m, 0xFFC21E, (u16)(0u - trig));/* hscroll do plano B      */
-        /* o $1364E só libera a fila de ondas com $C26C == 0 e a fila $C27A
-         * podia ter ondas naturais pendentes: limpa os inimigos vivos, a
-         * fila e o contador para a onda forçada ser a próxima a entrar */
+        /* the $1364E only releases the wave queue when $C26C == 0 and the queue $C27A
+         * could have pending natural waves: clears the living enemies, the
+         * queue and the counter so the forced wave will be the next to enter */
         {
             int k;
             for (k = 0; k < 8; k++) {
@@ -3904,24 +3896,24 @@ static void stage_wave_at_update(IntroHost *h, GaMachine *m)
     }
 }
 
-/* ---- hooks de teste do dump: dano do jogador, morte de inimigo e montaria --
- * Só valem no modo dump (não mudam a jogabilidade). Os tokens do --script
- * "hurt"/"hurtfall"/"kill"/"mount" chamam estes helpers no quadro certo:
+/* ---- dump test hooks: player damage, enemy death and mount --
+ * Only valid in dump mode (do not change gameplay). The --script tokens
+ * "hurt"/"hurtfall"/"kill"/"mount" call these helpers at the right frame:
  *
- *   hurt      - injeta um golpe leve no P1 (atacante falso com ação $0A) pelo
- *               caminho real do $6BE6 -> estado $4C (recuo de dano);
- *   hurtfall  - golpe pesado (ação $03) -> estado $48 (queda) -> $54 (espera);
- *   kill      - deixa o inimigo vivo mais próximo com 1 de vida e cola o P1
- *               nele (com B em pulsos) para o golpe matar e render a morte;
- *   mount     - cola o P1 na montaria $D400/$D480 (mesma profundidade) e a
- *               deixa disponível (+$49 bit7) para o $7902 montar de verdade. */
+ *   hurt      - injects a light hit on P1 (fake attacker with action $0A) via
+ *               the real path of $6BE6 -> state $4C (damage recoil);
+ *   hurtfall  - heavy hit (action $03) -> state $48 (fall) -> $54 (wait);
+ *   kill      - leaves the nearest living enemy with 1 HP and sticks P1
+ *               to it (with B in pulses) so the hit kills and renders the death;
+ *   mount     - sticks P1 to the mount $D400/$D480 (same depth) and makes
+ *               it available (+$49 bit7) for $7902 to mount for real. */
 
-/* Atacante falso fora dos pools de objetos ($D000/$D100/$D580): $EF80 é o
- * primeiro endereço livre depois do pool de 52 slots de $D580 (até $EF00). */
+/* Fake attacker outside object pools ($D000/$D100/$D580): $EF80 is the
+ * first free address after the 52-slot pool of $D580 (up to $EF00). */
 #define HURT_ATK_ADDR 0xFFEF80u
 
-/* Injeta o "levou golpe" (+$3 bit6) do P1 com um atacante falso. O jogo lê a
- * ação (+$43) e o dano (+$1) do atacante no MESMO quadro do golpe. */
+/* Injects the "took hit" (+$3 bit6) of P1 with a fake attacker. The game reads the
+ * action (+$43) and the damage (+$1) of the attacker in the SAME frame of the hit. */
 static void host_inject_hurt(GaMachine *m, u8 acao) {
     u32 p1 = 0xFFD000u;
     m->ram[(HURT_ATK_ADDR + 0) & 0xFFFF] = 0;
@@ -3932,8 +3924,8 @@ static void host_inject_hurt(GaMachine *m, u8 acao) {
     m->ram[(p1 + 3) & 0xFFFF] |= 0x40;             /* levou golpe */
 }
 
-/* Deixa o inimigo vivo mais próximo com 1 de vida e cola o P1 nele (mesma
- * profundidade) para o próximo golpe conectar e matar. Devolve 1 se achou. */
+/* Leaves the nearest living enemy with 1 HP and sticks P1 to it (same
+ * depth) so the next hit connects and kills. Returns 1 if found. */
 static int host_kill_assist(GaMachine *m) {
     u32 p1 = 0xFFD000u;
     int i, best = -1, bestd = 0x7FFFFFFF;
@@ -3970,8 +3962,8 @@ static int host_kill_assist(GaMachine *m) {
     return 1;
 }
 
-/* Cola o P1 na montaria ($D400/$D480) e a deixa disponível (+$49 bit7) para o
- * $7902 montar. Devolve 1 se achou uma montaria. */
+/* Sticks P1 to the mount ($D400/$D480) and makes it available (+$49 bit7) for the
+ * $7902 to mount. Returns 1 if a mount was found. */
 static int host_mount_assist(GaMachine *m) {
     u32 p1 = 0xFFD000u;
     u32 a3 = 0xFFD400u;
@@ -3982,7 +3974,7 @@ static int host_mount_assist(GaMachine *m) {
     for (i = 0; i < 2; i++, a3 += 0x80u) {
         if (!(m->ram[a3 & 0xFFFF] & 0x7F))
             continue;
-        m->ram[(a3 + 0x49) & 0xFFFF] |= 0x80;      /* torna disponível */
+        m->ram[(a3 + 0x49) & 0xFFFF] |= 0x80;      /* makes available */
         ga_write32(m, p1 + 0x18, ga_read32(m, a3 + 0x18));
         ga_write32(m, p1 + 0x1C, ga_read32(m, a3 + 0x1C));
         ga_write32(m, p1 + 0x20, ga_read32(m, a3 + 0x20));
@@ -3992,8 +3984,8 @@ static int host_mount_assist(GaMachine *m) {
     return 0;
 }
 
-/* Aplica os tokens especiais do --script ativos no quadro atual e devolve a
- * máscara de botões a somar (active-low: 0xFF = nenhum). Só no dump. */
+/* Applies the active --script special tokens for the current frame and returns the
+ * button mask to add (active-low: 0xFF = none). Only in dump. */
 static u8 script_specials(IntroHost *h, GaMachine *m) {
     u8 b = 0xFF;
     int i;
@@ -4033,20 +4025,20 @@ static u8 script_specials(IntroHost *h, GaMachine *m) {
     return b;
 }
 
-/* Gancho de VBlank: chamado pelo código descompilado a cada espera. */
+/* VBlank hook: called by the disassembled code at each wait. */
 static void intro_vblank(GaMachine *m, void *user)
 {
     IntroHost *h = (IntroHost *)user;
     char path[512];
     double dt_sound = 0.0, dt_smoke = 0.0, dt_render = 0.0;
 
-    /* Comandos de som novos do jogo: eles já estão na RAM do Z80 ($1C05/06/07)
-     * e são lidos pelo driver; aqui só mantemos o contador de observação. */
+    /* New sound commands of the game: they are already in Z80 RAM ($1C05/06/07)
+     * and are read by the driver; here we only keep the observation counter. */
     while (h->snd_seen < m->snd_log_len)
         h->snd_seen++;
 
-    /* Núcleo de som: roda o driver no Z80 por um quadro e enfileira as
-     * amostras do YM2612 + PSG no dispositivo. */
+    /* Sound core: runs the driver on Z80 for a frame and queues the
+ * YM2612 + PSG samples to the device. */
     if (h->sound_on) {
         Uint64 t0 = SDL_GetPerformanceCounter();
         ga_sound_frame(&h->sound);
@@ -4079,15 +4071,15 @@ static void intro_vblank(GaMachine *m, void *user)
     hd_toggle_at_update(h);          /* --hd-toggle-at: prova headless do F2 */
     smoke_toggle_at_update(h);       /* --smoke-toggle-at: prova headless do F5 */
     menu_key_at_update(h);           /* --menu-key-at: prova headless do F1 */
-    stage_wave_at_update(h, m);      /* --stage-wave: ondas do dump (só no dump) */
-    /* --char/--magic: hooks do modo de dump (mexem em variáveis do jogo).
-     * --char escreve o personagem da frente no select ($C1A4 = 1..3) a cada
-     * VBlank, então o Start confirma ele ($41B6 copia para $C1A5/$FE83);
-     * --magic reenche a barra ($FE80/$FE81) no Stage 1 para cada A soltar a
-     * magia do nível pedido. Sem --dump-chars/--dump-magic/--dump-sprites não
-     * valem. */
-    /* menu de abertura com Início = Título: põe o cursor da seleção no herói
-     * escolhido UMA vez (o jogador ainda pode trocar) */
+    stage_wave_at_update(h, m);      /* --stage-wave: dump waves (only in dump) */
+    /* --char/--magic: dump mode hooks (tweak game variables).
+ * --char writes the front character in select ($C1A4 = 1..3) at each
+ * VBlank, so Start confirms it ($41B6 copies to $C1A5/$FE83);
+ * --magic refills the bar ($FE80/$FE81) in Stage 1 for each A to release
+ * the requested level magic. Without --dump-chars/--dump-magic/--dump-sprites
+ * they are invalid. */
+    /* opening menu with Start = Title: puts the selection cursor on the hero
+ * chosen ONCE (the player can still switch) */
     if (h->menu_heroi_sel) {
         if (m->mode_entry == 0x004016) {
             if (++h->menu_sel_q == 20) {
@@ -4107,9 +4099,9 @@ static void intro_vblank(GaMachine *m, void *user)
     hd_tex_scene_update(h, m, m->mode_entry, (u32)ga_read16(m, 0xFFFE2C));
     sync_vdp(m, &h->vdp);
     objhd_update(h, m);              /* imagem HD inteira por objeto */
-    /* Inimigos/efeitos HD entram sob demanda: a pasta completa contém todos
-     * os estágios, mas só os tiles presentes na SAT deste instante são lidos.
-     * A cada seis VBlanks cobre animações novas sem fazer I/O de PNG contínuo. */
+    /* HD enemies/effects enter on demand: the full folder contains all
+ * stages, but only the tiles present in the SAT at this instant are read.
+ * Every six VBlanks covers new animations without doing continuous PNG I/O. */
     if (h->hd_tex_on && h->hd_char >= 0 && h->hd_tex_base &&
         (h->count % 6) == 0) {
         int n;
@@ -4119,17 +4111,17 @@ static void intro_vblank(GaMachine *m, void *user)
             printf("[tex] inimigos/efeitos ativos: +%d textura(s) HD\n", n);
     }
     hd_bg_scene_update(h, m, m->mode_entry);
-    bg_variant_update(h, m);         /* arte do TRECHO atual do mapa da fase */
-    bg_expect_update(h, m);          /* fundo HD só onde o plano B é o mapa */
+    bg_variant_update(h, m);         /* art of the current MAP section of the stage */
+    bg_expect_update(h, m);          /* HD background only where plan B is the map */
     wide_world_update(h, m, m->mode_entry);
-    smoke_update(h, m);              /* eventos do jogo -> partículas */
-    video_sync_scale(h);             /* escala de saída acompanha a janela */
+    smoke_update(h, m);              /* game events -> particles */
+    video_sync_scale(h);             /* output scale follows the window */
     {
         int fw, fh;
         fb_dims(h, &fw, &fh);
         if (h->smoke) {
-            /* rasteriza as camadas (resolução BASE; ver ga_smoke_frame); o
-             * vdp_render só as compõe no tamanho da saída */
+            /* rasterizes the layers (BASE resolution; see ga_smoke_frame); o
+             * vdp_render only composes them in the output size */
             Uint64 ts0 = SDL_GetPerformanceCounter();
             ga_smoke_frame(h->smoke, fw, fh,
                            h->render_scale > 0 ? h->render_scale : 1);
@@ -4138,19 +4130,19 @@ static void intro_vblank(GaMachine *m, void *user)
             h->t_smoke += dt_smoke;
         }
         if (h->dump_sprites_dir) {
-            /* sprite inteiro: renderiza e monta os sprites NOVOS do quadro */
+            /* full sprite: renders and builds the NEW sprites of the frame */
             dt_render = render_timed(h, fw, fh);
             dump_hud_frame(h, m);
             dump_sprites_frame(h, m);
         } else if (h->dump_chars_dir) {
-            /* as chaves de SPRITE já foram ligadas na troca de modo; aqui só
-             * renderiza (o hd_mark_spr acumula) e despeja no fim da janela */
+            /* the SPRITE keys have already been enabled during mode switch; here we only
+             * render (accumulating in hd_mark_spr) and dump at the end of the window */
             dt_render = render_timed(h, fw, fh);
             if (h->chars_frames > 0 && --h->chars_frames == 0)
                 dump_chars_flush(h, m);
         } else if (h->dump_tex_dir) {
-            /* coleta as chaves do quadro e despeja um PNG por chave usada
-             * (--dump-tex; no --dump-tiles também monta o atlas do disco) */
+            /* collects the keys from the map and dumps a PNG for each used key
+             * (--dump-tex; --dump-tiles also builds the disk atlas) */
             vdp_hd_tex_dump_begin(&h->vdp);
             dt_render = render_timed(h, fw, fh);
             if (h->dump_tex_frames > 0 && --h->dump_tex_frames == 0) {
@@ -4166,8 +4158,8 @@ static void intro_vblank(GaMachine *m, void *user)
                     dump_atlas_build(h, sub, h->tex_scene ? h->tex_scene : "cena");
             }
         } else if (h->dump_atlas) {
-            /* --dump-atlas: coleta as chaves e monta o atlas direto da VRAM,
-             * sem gravar os PNGs 8x8 por tile */
+            /* --dump-atlas: collects keys and builds the atlas directly from VRAM,
+             * without saving 8x8 PNGs per tile */
             vdp_hd_tex_dump_begin(&h->vdp);
             dt_render = render_timed(h, fw, fh);
             if (h->dump_tex_frames > 0 && --h->dump_tex_frames == 0)
@@ -4177,7 +4169,7 @@ static void intro_vblank(GaMachine *m, void *user)
         }
     }
     if (h->bench) {
-        h->step_render += dt_render;   /* somas do passo (para o descarte) */
+        h->step_render += dt_render;   /* sums of the step (for discarding) */
         h->step_smoke += dt_smoke;
         h->step_sound += dt_sound;
         h->bench_measure = (m->mode_entry == 0x001116 ||
@@ -4194,7 +4186,7 @@ static void intro_vblank(GaMachine *m, void *user)
     else if (h->state_menu_on)
         state_menu_draw(h);
     if (h->win)
-        hd_notice_draw(h);           /* aviso do F2/F3/F4 (só com janela) */
+        hd_notice_draw(h);           /* F2/F3/F4 warning (only with window) */
     if (h->dump_bg_dir && h->dump_bg_frames > 0 && --h->dump_bg_frames == 0 &&
         h->bg_scene && strcmp(h->bg_scene, "boot"))
         dump_bg_write(h, m, h->dump_bg_dir, h->bg_scene);
@@ -4219,12 +4211,12 @@ static void intro_vblank(GaMachine *m, void *user)
         }
         if (h->frames > 0 && h->count >= h->frames) {
             h->quit = 1;
-            m->vblank_hook = NULL;          /* não apresenta mais: termina rápido */
+            m->vblank_hook = NULL;          /* no longer presents: ends quickly */
         }
         return;
     }
 
-    if (h->frames > 0 && h->count >= h->frames) {   /* --frames também na janela */
+    if (h->frames > 0 && h->count >= h->frames) {   /* --frames also in the window */
         h->quit = 1;
         m->vblank_hook = NULL;
         return;
@@ -4233,7 +4225,7 @@ static void intro_vblank(GaMachine *m, void *user)
     present(h);
     poll_events(h);
     if (h->menu_on || h->state_menu_on)
-        m->pad_buttons[0] = 0xFF;       /* menu aberto: não manda input ao jogo */
+        m->pad_buttons[0] = 0xFF;       /* menu open: does not send input to the game */
     else
         intro_input(m);
     if (h->quit) {
@@ -4241,7 +4233,7 @@ static void intro_vblank(GaMachine *m, void *user)
         return;
     }
 
-    /* ~60 Hz: um quadro por VBlank, sem acelerar nem travar */
+    /* ~60 Hz: one frame per VBlank, without accelerating or freezing */
     Uint32 now = SDL_GetTicks();
     if (h->next_ms > now)
         SDL_Delay(h->next_ms - now);
@@ -4251,29 +4243,29 @@ static void intro_vblank(GaMachine *m, void *user)
         h->next_ms = now + 16;
 }
 
-/* ---- --dump-all: pacote completo de dump -----------------------------------
- * O processo pai NÃO joga: ele roda o próprio exe em sessões roteirizadas
- * (subprocessos headless) cobrindo title/seleção/Stage 1 com os 3 personagens
- * e o Stage 2 com os 3, mais duas sessões de atlas. No fim monta o fundo
- * 1x/2x/4x/8x, escreve README.md + INDICE.txt e imprime o resumo.
- * Tudo sai em <dir>: sprites/<cena>/, atlas/<cena>_atlas*.png,
- * fundo/<cena>_Nx.png e magia/<cena>_<char>/ (tiles 8x8 com hash). */
+/* ---- --dump-all: complete dump package -----------------------------------
+ * The parent process does NOT dump: it runs its own exe in scripted sessions
+ * (headless subprocesses) covering title/selection/Stage 1 with the 3 characters
+ * and Stage 2 with the 3, plus two atlas sessions. At the end, it assembles the background
+ * 1x/2x/4x/8x, writes README.md + INDICE.txt and prints the summary.
+ * Everything outputs to <dir>: sprites/<scene>/, atlas/<scene>_atlas*.png,
+ * background/<scene>_Nx.png and magic/<scene>_<char>/ (8x8 tiles with hash). */
 
-/* Roteiro do boot (igual ao do --dump-magic): letreiro -> título -> menu ->
- * seleção -> Stage 1, andando/atacando e soltando a magia várias vezes. */
+/* Boot script (same as --dump-magic): splash -> title -> menu ->
+ * selection -> Stage 1, walking/attacking and casting magic several times. */
 static const char *dump_all_script_boot =
     "start@430x10;start@850x10;start@950x10;right@1100x600;b@1300x6;c@1500x6;"
     "right@2600x900;down@2650x100;up@2800x100;a@2950x6;b@3100x6;c@3250x6;"
     "a@3600x6;a@4250x6;a@4900x6;right@5200x200";
 
-/* Roteiro do --start-scene (já dentro do stage): sem Start (não pausa). */
+/* Script for --start-scene (already inside the stage): no Start (no pause). */
 static const char *dump_all_script_stage =
     "right@100x600;b@400x6;c@600x6;right@1200x900;down@1250x100;up@1400x100;"
     "a@1500x6;b@1700x6;c@1900x6;a@2200x6;a@2800x6;a@3400x6;right@3800x400";
 
 typedef struct DumpAllSess {
     int chr;        /* 0=Ax, 1=Tyris, 2=Gilius                       */
-    int magia;      /* nível da barra (máximos: 6/9/4)               */
+    int magia;      /* bar level (max: 6/9/4)               */
     int stage;      /* 0 = Stage 1 (boot normal), 1 = Stage 2 direto */
 } DumpAllSess;
 
@@ -4296,9 +4288,9 @@ static int dump_all_mkdir(const char *dir)
 #endif
 }
 
-/* Roda um comando do shell imprimindo-o antes (a sessão é longa). O cmd.exe
- * tira as aspas externas quando o comando começa com aspas (caminho do exe
- * com espaços); envolver tudo em mais um par de aspas é o contorno padrão. */
+/* Runs a shell command printing it before (the session is long). The cmd.exe
+ * removes outer quotes when the command starts with quotes (path to exe
+ * with spaces); wrapping everything in another pair of quotes is the standard workaround. */
 static int dump_all_system(const char *cmd)
 {
     char full[8400];
@@ -4308,7 +4300,7 @@ static int dump_all_system(const char *cmd)
     return system(full);
 }
 
-/* nearest Nx de um PNG (mesmo resultado do bg4x, sem depender da ferramenta). */
+/* nearest Nx of a PNG (same result as bg4x, without depending on the tool). */
 static int dump_all_scale_png(const char *src, const char *dst, int k)
 {
     uint32_t *img = NULL, *out = NULL;
@@ -4335,7 +4327,7 @@ static int dump_all_scale_png(const char *src, const char *dst, int k)
     return ok;
 }
 
-/* Conta arquivos regulares de `dir` cujo nome contém `marca`. */
+/* Counts regular files of `dir` whose name contains `marca`. */
 static int dump_all_count(const char *dir, const char *marca)
 {
     DIR *d = opendir(dir);
@@ -4362,7 +4354,7 @@ static int dump_all_count(const char *dir, const char *marca)
     return n;
 }
 
-/* Nº de tiles únicos do atlas da cena (cabeçalho do keys.txt). */
+/* Number of unique tiles of the scene atlas (header of keys.txt). */
 static int dump_all_atlas_tiles(const char *dir, const char *cena)
 {
     char path[1400], line[512];
@@ -4381,7 +4373,7 @@ static int dump_all_atlas_tiles(const char *dir, const char *cena)
     return n;
 }
 
-/* Tamanho recursivo (bytes) da árvore. */
+/* Recursive size (bytes) of the tree. */
 static long long dump_all_bytes(const char *dir)
 {
     DIR *d = opendir(dir);
@@ -4414,7 +4406,7 @@ static long long dump_all_bytes(const char *dir)
     return total;
 }
 
-/* Escreve README.md + INDICE.txt com a árvore, as contagens e o passo a passo. */
+/* Writes README.md + INDICE.txt with the tree, the counts and the step-by-step. */
 static void dump_all_readme(const char *dir)
 {
     static const char *cenas[4] = { "title", "select", "stage1", "stage2" };
@@ -4661,7 +4653,7 @@ static int dump_all_run(const char *exe, const char *rom, const char *dir)
         }
     }
 
-    /* Fundo: 1x/2x/4x/8x a partir do cru do --dump-bg. */
+    /* Background: 1x/2x/4x/8x from the raw of --dump-bg. */
     {
         DIR *d = opendir(d_bg);
         struct dirent *e;
@@ -4696,21 +4688,17 @@ static int dump_all_run(const char *exe, const char *rom, const char *dir)
 }
 
 #ifdef _WIN32
-/* Gerenciador opcional junto ao executável; a execução por argumentos ignora-o. */
-static void windows_download_menu(void)
+/* Started without arguments (double click): run from the executable folder, where data/ lives.
+ * Optional downloads and updates are now offered inside the game menu (ga_update.c). */
+static void windows_chdir_exe(void)
 {
-    wchar_t dir[32768], script[32768], cmd[33000];
+    wchar_t dir[32768];
     DWORD n = GetModuleFileNameW(NULL, dir, 32768);
+    wchar_t *sep;
     if (!n || n >= 32768) return;
-    wchar_t *sep = wcsrchr(dir, L'\\');
+    sep = wcsrchr(dir, L'\\');
     if (!sep) return;
     *sep = 0;
-    if (swprintf(script, 32768, L"%ls\\downloads.ps1", dir) < 0 || GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES) return;
-    if (swprintf(cmd, 33000, L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%ls\"", script) < 0) return;
-    STARTUPINFOW si = {0}; PROCESS_INFORMATION pi = {0}; si.cb = sizeof si;
-    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, INFINITE); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    }
     SetCurrentDirectoryW(dir);
 }
 #endif
@@ -4731,7 +4719,7 @@ int main(int argc, char **argv)
     int no_hd_tex_cli = 0;             /* --no-hd-tex da CLI (desliga o bg)  */
 
 #ifdef _WIN32
-    if (argc == 1) windows_download_menu();
+    if (argc == 1) windows_chdir_exe();
 #endif
 #ifdef __ANDROID__
     ga_android_prepare();              /* copia os assets e entra na pasta */
@@ -4740,7 +4728,7 @@ int main(int argc, char **argv)
     h.scale = 3;
     h.hd_render_scale = 4;
     h.integer_scale = 1;
-    h.char_force = -1;                 /* --char: sem forçar personagem    */
+    h.char_force = -1;                 /* --char: without forcing character    */
     h.hd_char = -1;                    /* --hd-char: pacote por cena       */
     h.hd_key = SDLK_F6;
     snprintf(h.hd_key_name, sizeof h.hd_key_name, "F6");
@@ -4748,7 +4736,7 @@ int main(int argc, char **argv)
     h.smoke_mode = GA_SMOKE_DUST;
     h.smoke_intensity = 200;
 #else
-    h.smoke_mode = GA_SMOKE_OFF;       /* fumaça desligada (paridade total) */
+    h.smoke_mode = GA_SMOKE_OFF;       /* smoke off (total parity) */
     h.smoke_intensity = 100;
 #endif
     h.smoke_fog = 2;                   /* neblina na frente (alfa baixo)   */
@@ -4763,8 +4751,8 @@ int main(int argc, char **argv)
         return 1;
     }
     h.render_scale = 1;
-    /* --cfg/--no-cfg precisam ser conhecidos ANTES de ler o arquivo; as
-     * demais flags vêm depois e vencem o que o arquivo salvou. */
+    /* --cfg/--no-cfg need to be known BEFORE reading the file; the
+     * other flags come after and override what the file saved. */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--cfg") && i + 1 < argc)
             h.cfg_path = argv[++i];
@@ -4773,8 +4761,8 @@ int main(int argc, char **argv)
     }
     cfg_load(&h);
 #ifdef __ANDROID__
-    /* Versões anteriores gravavam fumaça desligada; no celular a poeira
-     * faz parte do padrão e não há controle para ligá-la no menu. */
+    /* previous versions saved smoke off; on mobile dust
+     * is part of the pattern and there is no control to turn it on in the menu. */
     h.smoke_mode |= GA_SMOKE_DUST;
     if (h.smoke_intensity < 100) h.smoke_intensity = 100;
 #endif
@@ -4820,7 +4808,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stretch")) h.integer_scale = 0;
         else if (!strcmp(argv[i], "--no-stretch")) h.integer_scale = 1;
         else if (!strcmp(argv[i], "--cfg") && i + 1 < argc) {
-            (void)argv[++i];           /* já tratado no pré-scan (cfg_load) */
+            (void)argv[++i];           /* already handled in pre-scan (cfg_load) */
         }
         else if (!strcmp(argv[i], "--no-cfg")) h.cfg_enabled = 0;
         else if (!strcmp(argv[i], "--cfg-save")) h.cfg_exit_save = 1;
@@ -4905,7 +4893,7 @@ int main(int argc, char **argv)
             h.dump_chars_dir = argv[++i];
             h.dump_magic = 1;
             if (!h.magic_force)
-                h.magic_force = 4;     /* barra cheia por padrão no dump */
+                h.magic_force = 4;     /* full bar by default in dump */
         }
         else if (!strcmp(argv[i], "--char") && i + 1 < argc) {
             h.char_force = atoi(argv[++i]);
@@ -5051,8 +5039,8 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "opção desconhecida: %s\n", argv[i]); return 2; }
     }
     if (no_hd_tex_cli)
-        h.no_hd_bg = 1;      /* --no-hd-tex também desliga o fundo (paridade) */
-    /* Estado efetivo (o cfg pode ter salvado texturas e fundo separados). */
+        h.no_hd_bg = 1;      /* --no-hd-tex also turns off the background (parity) */
+    /* Effective state (the cfg may have saved textures and background separately). */
     h.hd_tex_on = !h.no_hd_tex;
     h.hd_bg_on = !h.no_hd_bg;
     if (h.cfg_exit_save) {
@@ -5064,16 +5052,15 @@ int main(int argc, char **argv)
         return cfg_write(&h) ? 0 : 1;
     }
     if (h.smoke_defaults_dir) {
-        /* gera a arte padrão como PNGs (ponto de partida para editar) e sai */
+        /* generates standard art as PNGs (starting point to edit) and exits */
         int n = ga_smoke_write_defaults(h.smoke_defaults_dir);
         printf("[smoke] %d PNG(s) padrao em %s\n", n, h.smoke_defaults_dir);
         return n > 0 ? 0 : 1;
     }
     if (h.audio_test && h.frames == 0)
-        h.frames = 3000;     /* --audio-test sem --frames: chega ao stage (música) */
+        h.frames = 3000;     /* --audio-test without --frames: reaches the stage (music) */
 
-    /* --dump-all: o pai só orquestra (não carrega a ROM); o filho valida o
-     * caminho da ROM por conta própria. */
+    /* --dump-all: the parent only orchestrates (does not load the ROM); the child validates the ROM path on its own. */
     if (h.dump_all_dir) {
         char self[1400];
         snprintf(self, sizeof self, "%s", argv[0]);
@@ -5122,10 +5109,10 @@ int main(int argc, char **argv)
     ga_boot_reset(&m);
     ga_boot_init(&m);
 
-    /* --start-scene: entra DIRETO no modo 3 com a cena pedida ($FE2C), sem
-     * passar por letreiro/título/seleção. É o caminho dos testes do
-     * decomp_test (cena 1 = Stage 2) e o que o --dump-all usa. --char grava
-     * $FE83 (o select normalmente faria isso) e --magic enche a barra. */
+    /* --start-scene: enters DIRECTLY into mode 3 with the requested scene ($FE2C), without
+     * passing through the splash screen/title/selection. This is the path for the
+     * decomp_test tests (scene 1 = Stage 2) and what --dump-all uses. --char writes
+     * $FE83 (the select normally would do this) and --magic fills the bar. */
     if (h.start_scene_set) {
         ga_write16(&m, 0xFFFE2C, (u16)h.start_scene);
         ga_write16(&m, 0xFFC104, 0x0002);          /* ARCADE 1P */
@@ -5142,7 +5129,7 @@ int main(int argc, char **argv)
                h.char_force, h.magic_force);
     }
 
-    /* Núcleo de som: o driver já foi copiado para $A00000 pelo $3332 */
+    /* Sound core: the driver has already been copied to $A00000 by $3332 */
     ga_sound_init(&h.sound, &m, 44100);
     h.sound_on = 1;
     if (h.ym_log && !ga_sound_log_open(&h.sound, h.ym_log))
@@ -5150,30 +5137,31 @@ int main(int argc, char **argv)
 
     vdp_init(&h.vdp);
     if (h.bg_nearest)
-        vdp_set_bg_filter(&h.vdp, 0);    /* A/B: força nearest no fundo HD */
+        vdp_set_bg_filter(&h.vdp, 0);    /* A/B: forces nearest on the HD background */
     if (h.hd_nearest)
         vdp_set_hd_filter(&h.vdp, 0);    /* A/B: nearest nos tiles/atlas/sprites */
     h.base_w = SCR_W + h.wide;
     vdp_set_wide(&h.vdp, h.wide);
-    m.wide_extra = h.wide;               /* spawn/câmera/grampo do jogo    */
+    m.wide_extra = h.wide;               /* spawn/camera/clamp of the game    */
     if (h.hd_bg_planes)
-        vdp_hd_bg_set_planes(&h.vdp, h.hd_bg_planes);   /* padrão: plano B */
-    /* Fumaça: sem --smoke-dir/cfg, usa data/mods/fumaca quando existir; sem
-     * PNG do tipo, o próprio módulo gera a arte padrão em memória. */
+        vdp_hd_bg_set_planes(&h.vdp, h.hd_bg_planes);   /* default: plan B */
+    /* Smoke: without --smoke-dir/cfg, uses data/mods/fumaca if it exists; without
+     * a PNG of that type, the module itself generates the default art in memory. */
     if (!h.smoke_dir && dir_exists("data/mods/fumaca"))
         h.smoke_dir = "data/mods/fumaca";
     smoke_init(&h);
-    /* Liga/desliga em tempo de execução (F2/F3/F4): o estado inicial vem das
-     * flags, mas as pastas são descobertas mesmo com --no-hd-tex/--no-hd-bg —
-     * as teclas religam o pacote da cena atual sem reiniciar. */
+    /* On/Off at runtime (F2/F3/F4): the initial state comes from the flags, but the
+     * folders are discovered even with --no-hd-tex/--no-hd-bg —
+     * the keys re-enable the current scene package without restarting. */
     h.hd_tex_on = !h.no_hd_tex;
     h.hd_bg_on = !h.no_hd_bg;
-    /* Pacote HD: --hd-tex <dir> com PNGs diretos fixa o pacote de uma cena
-     * (override manual, não troca); com só subpastas, troca a subpasta a cada
-     * cena. Sem a flag, usa data/hd_tex automaticamente quando existir.
-     * Com --hd-char, a pasta base é o pacote por personagem
-     * (ax/tyris/gilius + inimigos + hud); sem --hd-tex, tenta o pacote
-     * pronto data/dump_stage1/sprites. */
+    /* HD Package: --hd-tex <dir> with direct PNGs fixes the package of a scene
+     * (manual override, does not swap); with only subfolders, it swaps the subfolder
+     * for each scene. Without the flag, it uses data/hd_tex automatically when it
+     * exists.
+     * With --hd-char, the base folder is the package per character
+     * (ax/tyris/gilius + enemies + hud); without --hd-tex, it tries the ready-made
+     * package data/dump_stage1/sprites. */
     if (h.hd_char >= 0 && !h.hd_tex_dir && dir_exists("data/dump_stage1/sprites")) {
         h.hd_tex_dir = "data/dump_stage1/sprites";
         printf("[tex] --hd-char sem --hd-tex: usando %s\n", h.hd_tex_dir);
@@ -5207,8 +5195,8 @@ int main(int argc, char **argv)
                h.hd_tex_base);
     }
 
-    /* Pacote-atlas fixo: --hd-atlas <atlas.png> <keys.txt>. Carrega por cima
-     * do pacote por tile (se houver): chaves iguais ficam com o por-tile. */
+    /* Fixed atlas package: --hd-atlas <atlas.png> <keys.txt>. Loads on top of the
+     * per-tile package (if any): equal keys keep the per-tile one. */
     if (h.hd_atlas_png) {
         h.hd_atlas_fixed = 1;
         if (h.hd_tex_on) {
@@ -5221,9 +5209,9 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Fundo em PNG único: --hd-bg <dir> usa <dir>/<cena>.png; um caminho de
-     * arquivo .png fixa o fundo (override manual); sem a flag, usa data/hd_bg
-     * automaticamente quando a pasta existir. */
+    /* Single PNG background: --hd-bg <dir> uses <dir>/<scene>.png; a fixed file
+     * path .png fixes the background (manual override); without the flag, it uses
+     * data/hd_bg automatically when the folder exists. */
     /* imagem HD por objeto: --hd-obj ou data/hdobj (se existir) */
     if (!h.no_hd_obj) {
         const char *d = h.hd_obj_dir ? h.hd_obj_dir : "data/hdobj";
@@ -5236,29 +5224,29 @@ int main(int argc, char **argv)
     }
     if (h.hd_bg_dir) {
         if (dir_exists(h.hd_bg_dir)) {
-            /* pasta: carrega <cena>.png a cada troca de modo */
+            /* folder: loads <scene>.png on each mode switch */
         } else if (h.hd_bg_on && vdp_hd_bg_load(&h.vdp, h.hd_bg_dir)) {
             int w = 0, hh = 0;
             vdp_hd_bg_size(&h.vdp, &w, &hh);
             h.hd_bg_fixed = 1;
             printf("[bg] fundo fixo: %s (%dx%d)\n", h.hd_bg_dir, w, hh);
         } else if (!h.hd_bg_on) {
-            h.hd_bg_fixed = 1;       /* F2/F3 religa este PNG em jogo */
+            h.hd_bg_fixed = 1;       /* F2/F3 re-enables this PNG in-game */
         } else {
             fprintf(stderr, "[bg] fundo não encontrado: %s\n", h.hd_bg_dir);
         }
     } else if (access("data/hd_bg_v8/stage7.png", 0) == 0) {
-        h.hd_bg_dir = "data/hd_bg_v8";       /* remaster como render, fiel (Qwen 2.1 + ref) */
+        h.hd_bg_dir = "data/hd_bg_v8";       /* remaster as render, faithful (Qwen 2.1 + ref) */
     } else if (access("data/hd_bg_v7/stage7.png", 0) == 0) {
         h.hd_bg_dir = "data/hd_bg_v7";       /* fiel ao original: Flux Depth (hdbg_depth.py) */
     } else if (access("data/hd_bg_v6/stage7.png", 0) == 0) {
-        h.hd_bg_dir = "data/hd_bg_v6";       /* foto + chão plano onde se anda (hdbg_chao.py) */
+        h.hd_bg_dir = "data/hd_bg_v6";       /* photo + flat floor where you walk (hdbg_chao.py) */
     } else if (dir_exists("data/hd_bg_v5")) {
-        h.hd_bg_dir = "data/hd_bg_v5";       /* 2a passada fotográfica (Krea 2 sobre a v4) */
+        h.hd_bg_dir = "data/hd_bg_v5";       /* 2nd photographic pass (Krea 2 over v4) */
     } else if (dir_exists("data/hd_bg_v4")) {
-        h.hd_bg_dir = "data/hd_bg_v4";       /* cenário fotorrealista (Krea 2 sobre a v3) */
+        h.hd_bg_dir = "data/hd_bg_v4";       /* photorealistic scene (Krea 2 over v3) */
     } else if (dir_exists("data/hd_bg_v3")) {
-        h.hd_bg_dir = "data/hd_bg_v3";       /* cenário HD por fase (Qwen 2511) */
+        h.hd_bg_dir = "data/hd_bg_v3";       /* HD scene per stage (Qwen 2511) */
     } else if (dir_exists("data/hd_bg")) {
         h.hd_bg_dir = "data/hd_bg";
     }
@@ -5283,7 +5271,7 @@ int main(int argc, char **argv)
         }
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");   /* nearest-neighbor */
 #ifdef __ANDROID__
-        h.fullscreen = 0;                  /* o Android já é tela cheia */
+        h.fullscreen = 0;                  /* Android is already fullscreen */
         h.win = SDL_CreateWindow("Golden Axe HD", 0, 0, 0, 0, SDL_WINDOW_FULLSCREEN_DESKTOP);
 #else
         h.win = SDL_CreateWindow("Golden Axe - INTRO original (descompilada)",
@@ -5306,7 +5294,7 @@ int main(int argc, char **argv)
         printf("[video] janela %dx (escala %dx), saida %dx (%dx%d)\n",
                h.scale, h.scale, h.render_scale, h.base_w * h.render_scale,
                SCR_H * h.render_scale);
-        /* menu de abertura HD (src/host/ga_menu.c): herói, fase, HD, tela cheia */
+        /* HD boot menu (src/host/ga_menu.c): hero, level, HD, fullscreen */
         if (h.menu_mode == 1 ||
             (h.menu_mode == 0 && !h.start_scene_set)) {
             GaMenuChoice mc;
@@ -5321,7 +5309,8 @@ int main(int argc, char **argv)
 #endif
             mc.tela_cheia = h.fullscreen;
             SDL_SetWindowTitle(h.win, "Golden Axe HD");
-            if (!ga_menu_run(h.win, h.ren, "data/menu", &mc)) {
+            int menu_r = ga_menu_run(h.win, h.ren, "data/menu", &mc);
+            if (!menu_r) {
                 printf("[menu] sair\n");
                 SDL_Quit();
                 return 0;
@@ -5342,22 +5331,30 @@ int main(int argc, char **argv)
 
             h.hd_bg_on = mc.hd_fundo;
             h.vdp.objhd_off = !mc.hd_heroi;
-            /* Jogo normal mantém a seleção original, sem forçar herói. */
-            if (mc.inicio >= 0) {               /* mesmo caminho do --start-scene */
+            /* Normal game keeps the original selection, without forcing a hero. */
+            if (mc.inicio >= 0) {               /* same path as --start-scene */
                 ga_write16(&m, 0xFFFE2C, (u16)mc.inicio);
                 ga_write16(&m, 0xFFC104, 0x0002);          /* ARCADE 1P */
                 ga_direct_player_init(&m, (u8)mc.heroi);
                 ga_write16(&m, 0xFFC170, 0x000C);          /* pede o modo 3 */
             }
+#ifdef _WIN32
+            if (menu_r == 2) {                  /* HD pack just installed: restart to load it */
+                cfg_note(&h);
+                ga_update_restart();
+                SDL_Quit();
+                return 0;
+            }
+#endif
             printf("[menu] heroi %d, inicio %d, cenario HD %d, personagens HD %d, tela cheia %d\n",
                    mc.heroi, mc.inicio, mc.hd_fundo, mc.hd_heroi, mc.tela_cheia);
         }
     }
 
-    /* Áudio: dispositivo SDL2 alimentado pelas amostras do núcleo de som
-     * (YM2612 + PSG do driver Z80). O `--audio-test` abre o dispositivo mesmo
-     * no modo --dump e roda o jogo de verdade, medindo o que o callback
-     * consumiu; no fim imprime PASSOU/FALHOU (ver relatório no fim do main). */
+    /* Audio: SDL2 device fed by the core sound samples
+     * (YM2612 + PSG from the Z80 driver). The `--audio-test` opens the device
+     * even in --dump mode and runs the real game, measuring what the callback
+     * consumed; at the end it prints PASSED/FAILED (see report at the end of main). */
     if (!h.dump || h.audio_test) {
         if (!ga_audio_open(&h.audio, 44100))
             fprintf(stderr, "[audio] dispositivo indisponível: %s\n",
@@ -5387,18 +5384,18 @@ int main(int argc, char **argv)
     }
     m.vblank_hook = intro_vblank;
     m.vblank_user = &h;
-    const char *state_prefix;   /* --state: despeja VRAM/CRAM/VSRAM/regs do quadro vivo */
+    const char *state_prefix;   /* --state: dumps VRAM/CRAM/VSRAM/regs of the live frame */
     const char *state_dir;      /* --state-dir: entra no estado cru do harness de paridade */
-    /* O laço principal do jogo ($B8C) despacha modos; o gancho de VBlank cuida do
-     * tempo e da apresentação. Depois do letreiro o próximo modo ainda é stub, então
-     * paramos quando não há mais VBlanks para apresentar. */
+    /* The game main loop ($B8C) dispatches modes; the VBlank hook handles
+     * timing and presentation. After the splash screen the next mode is still a stub, so
+     * we stop when there are no more VBlanks to present. */
     {
         u32 last_mode = 0xFFFFFFFFu;
         for (;;) {
             int before = h.count;
             Uint64 ts0;
-            /* F9 pausa a máquina inteira; redesenha o mesmo quadro com o
-             * menu enquanto espera o comando de salvar/carregar. */
+            /* F9 pauses the entire machine; redraws the same frame with the
+             * menu while waiting for the save/load command. */
             if (h.state_menu_on) {
                 poll_events(&h);
                 if (!h.state_menu_on) continue;
@@ -5421,7 +5418,7 @@ int main(int argc, char **argv)
             ga_main_step(&m);
             {
                 Vdp *v = &h.vdp;
-    if (getenv("GA_BG_DUMP")) {          /* cada TRECHO de mapa da fase: mundo 1x + .ref */
+    if (getenv("GA_BG_DUMP")) {          /* each MAP section of the level: world 1x + .ref */
         static uint32_t vistos[256];
         static int nv;
         static uint32_t cand;
@@ -5437,7 +5434,7 @@ int main(int argc, char **argv)
                 for (int cx = 0; cx < width; cx++)
                     h = (h ^ m.ram[(0x4000 + cy * 128 + cx) & 0xFFFF]) * 16777619u;
             if (h == cand) estavel++; else { cand = h; estavel = 0; }
-            if (estavel == 90) {            /* o mesmo mapa por 1,5 s: trecho assentado */
+            if (estavel == 90) {            /* the same map for 1.5s: settled section */
                 int novo = 1;
                 for (int i = 0; i < nv; i++) if (vistos[i] == h) novo = 0;
                 if (novo && nv < 256) {
@@ -5485,9 +5482,9 @@ int main(int argc, char **argv)
                     int nv = h.count - before;   /* VBlanks deste passo */
                     if (nv < 1)
                         nv = 1;
-                    /* Descarta o quadro de SAIDA (o --frames desligou o gancho
-                     * no meio) e as CARGAS de cena (PNG/atlas levam segundos):
-                     * nenhum dos dois e' um quadro normal de jogo. */
+                    /* Discards the OUTPUT frame (the --frames turned off the hook
+                     * in the middle) and SCENE LOADS (PNG/atlas take seconds):
+                     * neither is a normal game frame. */
                     if (h.quit || dt_step / nv > 0.05) {
                         h.bench_stage_frames -= nv;
                         h.bench_stage_render -= h.step_render;
@@ -5515,9 +5512,9 @@ int main(int argc, char **argv)
                 u32 cena = (u32)ga_read16(&m, 0xFFFE2C);
                 last_mode = m.mode_entry;
                 if (h.dump_tex_dir || h.dump_atlas) {
-                    /* espera a cena terminar de carregar (o stage sobe arte por
-                     * streaming nos primeiros quadros) antes de despejar;
-                     * --tex-frames atrasa para um quadro de jogo (inimigos) */
+                    /* waits for the scene to finish loading (the stage uploads art via
+                     * streaming in the first frames) before dumping;
+                     * --tex-frames delays to a game frame (enemies) */
                     h.dump_tex_frames = h.tex_frames_arg > 0
                         ? h.tex_frames_arg
                         : ((last_mode == 0x001116) ? 400 : 20);
@@ -5527,7 +5524,7 @@ int main(int argc, char **argv)
                     }
                 }
                 if (h.dump_bg_dir) {
-                    /* idem para o fundo: o mapa/VRAM da cena precisa estar pronto */
+                    /* same for the background: the scene map/VRAM must be ready */
                     h.dump_bg_frames = (last_mode == 0x001116) ? 400 : 20;
                     {
                         const char *sc = scene_name(last_mode, cena);
@@ -5535,9 +5532,10 @@ int main(int argc, char **argv)
                     }
                 }
                 if (h.dump_cena_dir) {
-                    /* cena inteira: mesma espera do fundo (mapa/VRAM prontos).
-                     * No Stage 1 o --tex-frames atrasa além do letreiro "STAGE
-                     * n" (que fica no plano A por ~650 quadros); sem ele, 400. */
+                    /* entire scene: same wait as the background (map/VRAM ready).
+                     * In Stage 1 the --tex-frames delays beyond the splash
+                     * screen "STAGE n" (which stays on plane A for ~650 frames);
+                     * without it, 400. */
                     h.dump_cena_frames = h.tex_frames_arg > 0
                         ? h.tex_frames_arg
                         : ((last_mode == 0x001116) ? 400 : 20);
@@ -5547,9 +5545,9 @@ int main(int argc, char **argv)
                     }
                 }
                 if (h.dump_chars_dir && last_mode == 0x001116) {
-                    /* personagens: coleta uma janela do Stage (o roteiro do
-                     * host anda/ataca e as animações aparecem). No --dump-magic
-                     * a janela é maior para caber vários casts de magia. */
+                    /* characters: collects a window from the Stage (the host script
+                     * walks/attacks and animations appear). In --dump-magic
+                     * the window is larger to fit several magic casts. */
                     vdp_hd_chars_dump_begin(&h.vdp);
                     h.chars_frames = h.dump_magic ? 4200 : 2500;
                     printf("[chars] coleta de sprites na cena %s: %d quadros "
@@ -5591,9 +5589,9 @@ int main(int argc, char **argv)
             if (h.quit)
                 break;
             if (h.count == before) {
-                /* modo sem VBlank (stub): mantém a janela viva e deixa fechar/sair;
-                 * sem isto o SDL fica sem bombear eventos e o Windows marca
-                 * "Não está respondendo". */
+                /* mode without VBlank (stub): keeps the window alive and allows close/exit;
+                 * without this SDL stops pumping events and Windows marks
+                 * "Not responding". */
                 if (!h.dump) {
                     poll_events(&h);
                     present(&h);
@@ -5609,7 +5607,7 @@ int main(int argc, char **argv)
         dump_sprites_end(&h);          /* --frames curto: fecha a janela */
     if (h.dump_chars_dir && h.chars_frames > 0 &&
         vdp_hd_chars_dump_count(&h.vdp) > 0)
-        dump_chars_flush(&h, &m);      /* --frames curto: despeja o que viu */
+        dump_chars_flush(&h, &m);      /* short --frames: dumps what was seen */
     if (h.dump && h.dump_prefix) {
         char path[512];
         snprintf(path, sizeof path, "%s", h.dump_prefix);
@@ -5629,9 +5627,9 @@ int main(int argc, char **argv)
            h.audio.frames, h.sound.ym_writes, h.sound.ym.key_ons,
            h.sound.psg_writes);
     if (h.audio_test) {
-        /* Prova ponta a ponta: dispositivo aberto, callback consumindo e
-         * amostras com pico audível. O pico é medido no CONSUMIDOR (callback
-         * do SDL); se o ring nunca for drenado, `consumido` fica 0. */
+        /* Full end-to-end test: device open, callback consuming and
+         * samples with an audible peak. The peak is measured at the CONSUMER
+         * (SDL callback); if the ring is never drained, `consumed` stays 0. */
         ga_audio_report(&h.audio, "audio-test (fim)", 0);
         if (!h.audio.opened) {
             printf("[audio-test] FALHOU: SDL_OpenAudio não abriu o dispositivo\n");
@@ -5656,11 +5654,11 @@ int main(int argc, char **argv)
     printf("[som] %u quadros, %u IRQs, %u escritas YM, %u PSG, %u opcode(s) ruim\n",
            h.sound.frames, h.sound.irqs, h.sound.ym_writes, h.sound.psg_writes,
            h.sound.bad_ops);
-    /* Resumo dos comandos de som que chegaram ao driver Z80 (o log circular
-     * guarda os últimos 64; os totais por porta são monotônicos): música =
-     * $A01C05 ($345E), $A01C06, efeitos = $A01C07 ($3492). Serve para conferir
-     * que o stage/ataques disparam os comandos certos (ver
-     * docs/DESCOMPILACAO.md §1 "Driver de som Z80"). */
+    /* Summary of sound commands that reached the Z80 driver (the circular log
+     * keeps the last 64; totals per port are monotonic): music =
+     * $A01C05 ($345E), $A01C06, effects = $A01C07 ($3492). Useful to verify
+     * that the stage/attacks fire the right commands (see
+     * docs/DESCOMPILACAO.md §1 "Z80 Sound Driver"). */
     {
         u32 i, n = m.snd_log_len < 64 ? m.snd_log_len : 64;
         printf("[som] comandos: música $A01C05 x%u, $A01C06 x%u, "
@@ -5703,7 +5701,7 @@ int main(int argc, char **argv)
     audio_wav_close(&h);
     ga_sound_log_close(&h.sound);
     ga_audio_close(&h.audio);
-    h.vdp.smoke = NULL;                  /* não deixa ponteiro pendurado */
+    h.vdp.smoke = NULL;                  /* does not leave a dangling pointer */
     ga_smoke_free(h.smoke);
     if (h.tex) SDL_DestroyTexture(h.tex);
     if (h.ren) SDL_DestroyRenderer(h.ren);

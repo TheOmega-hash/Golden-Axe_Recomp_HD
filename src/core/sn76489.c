@@ -6,7 +6,7 @@
 void sn76489_init(Sn76489 *s, unsigned sample_rate) {
     memset(s, 0, sizeof *s);
     s->sample_rate = sample_rate ? sample_rate : 44100;
-    /* clock do PSG = 3.579545 MHz; cada passo de contagem = 16 clocks */
+    /* PSG clock = 3.579545 MHz; each count step = 16 clocks */
     s->clock_div = 3579545u / (16u * s->sample_rate);
     if (!s->clock_div)
         s->clock_div = 1;
@@ -14,11 +14,11 @@ void sn76489_init(Sn76489 *s, unsigned sample_rate) {
     s->lfsr = 0x8000;
 }
 
-/* O SN76489 seleciona o registrador pelos 3 bits do latch (rrr): 0-2 = tom
- * dos canais 0-2, 3 = ruído, 4-6 = VOLUME dos canais 0-2, 7 = volume do
- * ruído. O latch de um registrador de TOM não mexe no volume (o port antigo
- * lia o nibble alto do latch como volume e escrevia volumes lixo: canais com
- * volume 0 = máximo deixavam um tom preso e mascaravam a música). */
+/* The SN76489 selects the register via the 3 latch bits (rrr): 0-2 = tone
+ * for channels 0-2, 3 = noise, 4-6 = VOLUME for channels 0-2, 7 = noise
+ * volume. The latch for a TONE register does not affect volume (the old port
+ * read the high nibble of the latch as volume and wrote garbage volumes: channels
+ * with volume 0 = maximum left a tone stuck and masked the music). */
 void sn76489_write(Sn76489 *s, unsigned value) {
     if (value & 0x80) {
         s->latch = (uint8_t)((value >> 4) & 7);
@@ -52,18 +52,17 @@ void sn76489_render(Sn76489 *s, int16_t *dst, unsigned frames) {
             uint32_t period;
             int mute = 0;
             if (ch == 3) {
-                /* ruído: taxa do modo (0..3) */
+                /* noise: mode rate (0..3) */
                 static const uint16_t nrate[4] = { 0x10, 0x20, 0x40, 0x08 };
                 if ((s->noise_mode & 3) == 3)
                     period = s->tone[2] ? s->tone[2] : 1;
                 else
                     period = nrate[s->noise_mode & 3];
             } else {
-                /* Tom 0: no chip a saída fica acima do audível (~112 kHz); o
-                 * driver do Golden Axe usa `tone 0 + volume máximo` como canal
-                 * SILENCIOSO (tabela $0650: 80 00 A0 00 C0 00). Aqui o canal
-                 * com período 0 não contribui (o clamp antigo para 1 virava um
-                 * tom de ~4,4 kHz preso que mascarava a música). */
+                /* Tom 0: the chip output is above the audible range (~112 kHz); the Golden Axe driver uses `tone 0 + maximum volume` as the
+                 * SILENT channel (table $0650: 80 00 A0 00 C0 00). Here the channel
+                 * with period 0 does not contribute (the old clamp to 1 used to produce a
+                 * ~4.4 kHz stuck tone that masked the music). */
                 period = s->tone[ch];
                 if (period == 0)
                     mute = 1;
@@ -72,7 +71,7 @@ void sn76489_render(Sn76489 *s, int16_t *dst, unsigned frames) {
                 s->counter[ch] = period * s->clock_div;
                 s->out[ch] = !s->out[ch];
                 if (ch == 3) {
-                    /* LFSR: branco (bit2) ou periódico */
+                    /* LFSR: white (bit2) or periodic */
                     uint32_t bit = s->lfsr & 1;
                     if (s->noise_mode & 4) {
                         uint32_t fb = ((s->lfsr >> 0) ^ (s->lfsr >> 3)) & 1;
@@ -86,10 +85,10 @@ void sn76489_render(Sn76489 *s, int16_t *dst, unsigned frames) {
                 s->counter[ch]--;
             }
             if (!mute && s->vol[ch] != 15) {
-                /* O canal é push-pull: a saída é SIMÉTRICA em torno de 0 (o
-                 * original somava só o semiciclo positivo e virava um quadrado
-                 * com offset DC, que não é audível mas comia metade do
-                 * headroom do mix). */
+                /* The channel is push-pull: the output is SYMMETRICAL around 0 (the
+                 * original summed only the positive half-cycle and turned into a
+                 * square wave with DC offset, which is inaudible but ate half of
+                 * the mix's headroom). */
                 int v = (15 - s->vol[ch]) * 300;
                 mix += s->out[ch] ? v : -v;
             }

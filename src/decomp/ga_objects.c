@@ -1,19 +1,19 @@
-/* ga_objects.c — peças do motor de objetos e os emissores de fila de VDP.
+/* ga_objects.c — engine object parts and VDP queue emitters.
  *
- * Objetos do Golden Axe: 64 slots de 128 bytes em RAM $D000 (mais 62 em $D100,
- * usados pelos menus), com o TIPO no byte 0; o despachante é $B73A/$B74A, que
- * salta pela tabela de handlers em $B76C. Cada slot tem um byte em +$16 que o
- * "limpa objetos" incrementa (contador de geração usado pelos handlers).
+ * Golden Axe objects: 64 slots of 128 bytes in RAM $D000 (plus 62 in $D100,
+ * used by menus), with the TYPE in byte 0; the dispatcher is $B73A/$B74A, which
+ * jumps through the handler table in $B76C. Each slot has a byte at +$16 that
+ * the "clear objects" increments (generation counter used by handlers).
  */
 #include "ga_boot.h"
 #include "ga_nemesis.h"
 
-/* Sombra dos registradores de VDP em $C114 (definidas mais abaixo). */
+/* VDP register shadows in $C114 (defined below). */
 static void ga_vblank_shadow_off(GaMachine *m);    /* $2C84 */
 static void ga_vblank_shadow_on(GaMachine *m);     /* $2C7C */
 static void ga_hscroll_shadow_full(GaMachine *m);  /* $2CA2 */
 
-/* $B41C: limpa um objeto de 128 bytes em a0 e incrementa o byte +$16. */
+/* $B41C: clears a 128-byte object at a0 and increments the +$16 byte. */
 void ga_object_kill(GaMachine *m, u32 base)
 {
     u32 i;
@@ -38,8 +38,8 @@ void ga_objects_clear_2(GaMachine *m)
         ga_object_kill(m, 0xFFD100 + (u32)i * 0x80);
 }
 
-/* $2D8A — pede upload de paleta e copia N+1 words de (a6) para $C000+off.
- * Formato do bloco: byte offset; byte N; (N+1) words. Avança `*pos`. */
+/* $2D8A — requests palette upload and copies N+1 words from (a6) to $C000+off.
+ * Block format: offset byte; byte N; (N+1) words. Advances `*pos`. */
 void ga_queue_ram(GaMachine *m, u32 *pos)
 {
     u32 off;
@@ -57,7 +57,7 @@ void ga_queue_ram(GaMachine *m, u32 *pos)
     }
 }
 
-/* $2D6E — idem, mas para o staging de CRAM em $C080. */
+/* $2D6E — same, but for CRAM staging at $C080. */
 void ga_queue_cram(GaMachine *m, u32 *pos)
 {
     u32 off;
@@ -75,11 +75,11 @@ void ga_queue_cram(GaMachine *m, u32 *pos)
     }
 }
 
-/* $2E0C/$2E12 — emite comandos de VDP a partir de um script na ROM:
- * long = comando; depois bytes até $FF: $FE avança o endereço em uma linha de
- * plano (+$80), qualquer outro vira uma word = base + byte no port de dados.
- * O comando é escrito UMA vez por linha ($2E12); as palavras seguintes vão
- * pelo auto-incremento do VDP (R15). `base` é d6 (o HUD usa $C110 | $8000). */
+/* $2E0C/$2E12 — emits VDP commands from a script in ROM:
+ * long = command; then bytes until $FF: $FE advances the address on a line of
+ * plane (+$80), any other becomes a word = base + byte on the data port.
+ * The command is written ONCE per line ($2E12); following words go through
+ * VDP auto-increment (R15). `base` is d6 (HUD uses $C110 | $8000). */
 void ga_emit_commands_base(GaMachine *m, u32 *pos, u16 base)
 {
     u32 cmd = ga_read32(m, *pos);
@@ -91,7 +91,7 @@ void ga_emit_commands_base(GaMachine *m, u32 *pos, u16 base)
         u8 b = m->rom[(*pos)++];
         if (b == 0xFF)
             return;
-        if (b == 0xFE) {                      /* $2E34: próxima linha do plano */
+        if (b == 0xFE) {                      /* $2E34: next plane line */
             cmd += 0x800000u;
             ga_vdp_ctrl(m, (u16)(cmd >> 16));
             ga_vdp_ctrl(m, (u16)cmd);
@@ -106,10 +106,10 @@ void ga_emit_commands(GaMachine *m, u32 *pos)
     ga_emit_commands_base(m, pos, ga_read16(m, 0xFFC110));
 }
 
-/* $2080: 5 registros de 6 bytes (tabela em $20B6, índice em ROM $173E9-3+região)
- * para a VRAM em $C4D4 (comando $44D40003). O original escreve cada registro
- * como `move.l (a5)+,$C00000` + `move.w (a5),$C00000` = 3 words por registro
- * (o port escrevia byte a byte, o que desalinhava a barra do LIFE METER). */
+/* $2080: 5 registers of 6 bytes (table at $20B6, index in ROM $173E9-3+region)
+ * for VRAM at $C4D4 (command $44D40003). The original writes each register
+ * as `move.l (a5)+,$C00000` + `move.w (a5),$C00000` = 3 words per register
+ * (the port wrote byte-by-byte, which misaligned the LIFE METER bar). */
 void ga_title_patch(GaMachine *m)
 {
     u32 idx = 3u + m->ram[0xFE35];
@@ -126,10 +126,10 @@ void ga_title_patch(GaMachine *m)
     }
 }
 
-/* $B472: corpo comum das animações de objeto — publica o quadro +$14 do
- * script a1 em +$A e devolve d7 = $FF quando o quadro passou do fim (o
- * console usa isso para matar efeitos de um tiro só). O script tem o número
- * de quadros no byte 0 e, a partir de +2, 4 bytes por quadro. */
+/* $B472: common body of object animations — publishes frame +$14 of
+ * script a1 at +$A and returns d7 = $FF when the frame passed the end (the
+ * console uses this to kill effects from a single shot). The script has the
+ * number of frames in byte 0 and, from +2, 4 bytes per frame. */
 static int anim_script_body(GaMachine *m, u32 a0, u32 a1)
 {
     u8 frame = m->ram[(a0 + 0x14) & 0xFFFF];
@@ -144,8 +144,8 @@ static int anim_script_body(GaMachine *m, u32 a0, u32 a1)
     return d7;
 }
 
-/* $B462: avança a espera de quadro (+$16/+$15) e chama o corpo. Usado pelos
- * efeitos de magia que já resolvem o script por conta própria (a1). */
+/* $B462: advances frame wait (+$16/+ $15) and calls the body. Used by magic
+ * effects that already resolve the script on their own (a1). */
 static int anim_ptr_advance(GaMachine *m, u32 a0, u32 a1)
 {
     u8 t = m->ram[(a0 + 0x16) & 0xFFFF];
@@ -158,9 +158,9 @@ static int anim_ptr_advance(GaMachine *m, u32 a0, u32 a1)
     return anim_script_body(m, a0, a1);
 }
 
-/* $B456/$B4A2: resolve o script na tabela +$E pelo índice +$12; com `mirror`
- * e o objeto virado (+$44 bit0) soma o deslocamento +$7C (tabela espelhada).
- * Devolve o d7 do corpo ($FF = fim da animação). */
+/* $B456/$B4A2: resolves the script in table +$E by index +$12; with `mirror`
+ * and the object flipped (+$44 bit0) adds offset +$7C (mirrored table).
+ * Returns the d7 of the body ($FF = end of animation). */
 static int anim_tbl_advance(GaMachine *m, u32 a0, int mirror)
 {
     u16 d0 = ga_read16(m, a0 + 0x12);
@@ -171,8 +171,8 @@ static int anim_tbl_advance(GaMachine *m, u32 a0, int mirror)
     return anim_ptr_advance(m, a0, ga_read32(m, tbl + d0));
 }
 
-/* $B490/$B4E8: zera o quadro (+$14) e publica o primeiro (usado pelos inits
- * de efeitos de magia). */
+/* $B490/$B4E8: zeroes the frame (+$14) and publishes the first (used by magic
+ * effect inits). */
 static void anim_tbl_reset(GaMachine *m, u32 a0, int mirror)
 {
     u16 d0 = ga_read16(m, a0 + 0x12);
@@ -189,9 +189,9 @@ void ga_object_anim(GaMachine *m, u32 a0)
     (void)anim_tbl_advance(m, a0, 0);
 }
 
-/* Tabela de angulos de $B94C (128 words, em passos de meia onda; o helper
- * $B926 soma $400 no indice para o cosseno e $B92E/$B942 cuidam do espelho).
- * Transcrita da ROM. */
+/* Angle table of $B94C (128 words, in half-wave steps; helper
+ * $B926 adds $400 to the index for cosine and $B92E/$B942 handle the mirror).
+ * Transcribed from ROM. */
 static s32 angle_val(GaMachine *m, u16 a)
 {
     /* $B926: d7 = (a & $FF8) >> 3 (9 bits); bit 7 = espelho, bit 8 = nega */
@@ -208,9 +208,9 @@ static s32 angle_val(GaMachine *m, u16 a)
     return v;
 }
 
-/* $B8F4: posicao do objeto pela orbita: avanca o angulo ($60) em d5, calcula
- * X = seno(ang+$400) * $62 >> 8 + $66  ->  $18(a0)
- * Y = seno(ang)       * $64 >> 8 + $68  ->  $1C(a0) */
+/* $B8F4: object position along the orbit: advances angle ($60) in d5, calculates
+ * X = sin(ang+$400) * $62 >> 8 + $66  ->  $18(a0)
+ * Y = sin(ang)       * $64 >> 8 + $68  ->  $1C(a0) */
 void ga_object_orbit(GaMachine *m, u32 a0, s16 step)
 {
     u16 ang = (u16)(ga_read16(m, a0 + 0x60) + (u16)step);
@@ -224,14 +224,14 @@ void ga_object_orbit(GaMachine *m, u32 a0, s16 step)
     ga_write16(m, a0 + 0x1C, (u16)(v + (s16)ga_read16(m, a0 + 0x68)));
 }
 
-/* $B5CE ($B5F0): emite as células do objeto para a sombra da SAT em $CB00 a
- * partir do cursor em $C184 (o VBlank faz o DMA para a VRAM $A800).
- * Layout do dado do quadro ($A(a0)): byte = nº de células-1; +2 bytes; por
- * célula: Y(signed), tamanho, atributo baixo, atributo alto, X(signed).
- * A entrada gerada é a da SAT do hardware: [Y][tamanho|link][atributo][X].
- * $18(a0) = Y (a checagem de visibilidade em $B538 usa a faixa vertical),
- * $1C(a0) = X; $8(a0)/$9(a0) = bytes base do atributo ($0162 no título);
- * $17(a0) = bits de prioridade/paleta OR-ados no atributo. */
+/* $B5CE ($B5F0): emits object cells to the SAT shadow at $CB00 from cursor at
+ * $C184 (VBlank performs DMA to VRAM $A800).
+ * Frame data layout ($A(a0)): byte = num cells-1; +2 bytes; per
+ * cell: Y(signed), size, low attribute, high attribute, X(signed).
+ * The generated input is the hardware SAT: [Y][size|link][attribute][X].
+ * $18(a0) = Y (visibility check at $B538 uses the vertical range),
+ * $1C(a0) = X; $8(a0)/$9(a0) = base bytes of the attribute ($0162 in title);
+ * $17(a0) = priority/palette bits OR-ed into the attribute. */
 static void obj_emit_cells(GaMachine *m, u32 a0)
 {
     s16 d2 = (s16)ga_read16(m, a0 + 0x18);          /* $B5CE: Y */
@@ -240,17 +240,17 @@ static void obj_emit_cells(GaMachine *m, u32 a0)
     u32 a1, a2;
     u16 cells;
     u8 d7;
-    u32 slot = (a0 - 0xFFD000u) >> 7;               /* 0..63 (dono da célula) */
+    u32 slot = (a0 - 0xFFD000u) >> 7;               /* 0..63 (cell owner) */
     u32 first = 0;
 
-    if (d1 == 0)                                    /* $B5DA: sem arte, sai */
+    if (d1 == 0)                                    /* $B5DA: no art, exit */
         return;
     a1 = d1;
-    cells = ga_read8(m, a1); a1 += 1;               /* $B5E2: células-1 */
+    cells = ga_read8(m, a1); a1 += 1;               /* $B5E2: cells-1 */
     m->ram[(a0 + 0x04) & 0xFFFF] = ga_read8(m, a1); a1 += 1;   /* $B5E4 */
     m->ram[(a0 + 0x05) & 0xFFFF] = ga_read8(m, a1); a1 += 1;   /* $B5E8 */
     a2 = 0xFF0000u + ga_read16(m, 0xFFC184);        /* $B5EC: movea.w (sinal) */
-    first = (a2 - 0xFFCB00u) >> 3;                  /* 1a célula deste objeto */
+    first = (a2 - 0xFFCB00u) >> 3;                  /* 1a cell of this object */
     d7 = m->sat_link;                               /* $B58C: d7 = 1 */
 
     do {
@@ -281,7 +281,7 @@ static void obj_emit_cells(GaMachine *m, u32 a0)
 
     m->sat_link = d7;                               /* d7 segue vivo entre objetos */
     ga_write16(m, 0xFFC184, (u16)a2);               /* $B632 */
-    /* rastro do --dump-sprites: quais células da SAT saíram deste objeto */
+    /* trace of --dump-sprites: which SAT cells exited this object */
     if (slot < 64) {
         u32 last = (a2 - 0xFFCB00u) >> 3;
         m->oam_slot_first[slot] = (u8)(first > 0xFFu ? 0xFFu : first);
@@ -290,17 +290,17 @@ static void obj_emit_cells(GaMachine *m, u32 a0)
     }
 }
 
-/* $B506: monta a lista de prioridade em RAM $FF6000 (256 baldes de 32 bytes,
- * byte 0 = contagem) pelos objetos visíveis, e depois percorre os baldes de
- * trás para frente emitindo as células ($B5CE). A visibilidade usa a faixa
- * vertical em $18 ($70..$1A0) e a horizontal em $1C ($20..$1FF). */
+/* $B506: builds the priority list in RAM $FF6000 (256 buckets of 32 bytes,
+ * byte 0 = count) for visible objects, then traverses the buckets from
+ * back to front emitting cells ($B5CE). Visibility uses the vertical band
+ * in $18 ($70..$1A0) and the horizontal band in $1C ($20..$1FF). */
 static void obj_build_list(GaMachine *m)
 {
     u32 i;
     int pass;
 
     for (i = 0; i < 0x100; i++)                   /* $B510: clr.b (a6) / +$20 */
-        m->ram[(0x6000 + i * 0x20) & 0xFFFF] = 0; /* só a contagem de cada balde */
+        m->ram[(0x6000 + i * 0x20) & 0xFFFF] = 0; /* only the count of each bucket */
     for (i = 0; i < 64; i++) {                    /* rastro do --dump-sprites */
         m->oam_slot_first[i] = 0xFF; m->oam_frame = m->frames;
         m->oam_slot_count[i] = 0;
@@ -327,7 +327,7 @@ static void obj_build_list(GaMachine *m)
     }
 
     m->sat_link = 1;                              /* $B58C: d7 = 1 (1o link) */
-    for (pass = 0; pass < 256; pass++) {          /* $B592: baldes de trás p/ frente */
+    for (pass = 0; pass < 256; pass++) {          /* $B592: buckets from back to front */
         u32 bucket = 0x6000u + (u32)(255 - pass) * 0x20u;
         u32 cnt = m->ram[bucket & 0xFFFF];
         u32 k;
@@ -341,7 +341,7 @@ static void obj_build_list(GaMachine *m)
             obj_emit_cells(m, 0xFFD000 + obj * 0x80);    /* $B5B0 */
         }
     }
-    /* $B5C0: fecha a lista (2 longs zerados) e avança o cursor */
+    /* $B5C0: closes the list (2 zeroed longs) and advances the cursor */
     {
         u32 cur = 0xFF0000u + ga_read16(m, 0xFFC184);
         ga_write32(m, cur, 0);
@@ -350,8 +350,8 @@ static void obj_build_list(GaMachine *m)
     }
 }
 
-/* $88FA: escolhe o "lado/atributo" $17(a0) comparando X(a0) com a base $66(a0)
- * em faixas de $14 (valores $60/$40/$20) e liga o bit $80 quando X >= base. */
+/* $88FA: chooses the "side/attribute" $17(a0) by comparing X(a0) with the base $66(a0)
+ * in bands of $14 (values $60/$40/$20) and sets the $80 bit when X >= base. */
 static void obj_facing(GaMachine *m, u32 a0)
 {
     s16 x = (s16)ga_read16(m, a0 + 0x18);
@@ -386,8 +386,8 @@ static void obj_type1(GaMachine *m, u32 a0)
     if (b1 == 0x08)                                 /* $88D2: rts */
         return;
 
-    /* $8870: `moveq #$C0,d5` — o MOVEQ SINALIZA o imediato de 8 bits, entao
-     * d5 = -$40: o angulo do pedaco do atrativo DIMINUI $40 por quadro. */
+    /* $8870: `moveq #$C0,d5` — MOVEQ SIGNALS the 8-bit immediate, so
+     * d5 = -$40: the angle of the attractor piece DECREASES $40 per frame. */
     ga_object_orbit(m, a0, -0x40);                  /* $8870: jsr $B8F4 */
     ga_write16(m, a0 + 0x20, (u16)(ga_read16(m, a0 + 0x18) - 0x80));
     obj_facing(m, a0);                              /* $8884: bsr $88FA */
@@ -425,8 +425,8 @@ static void obj_type3(GaMachine *m, u32 a0)
     ga_write16(m, a0 + 0x20, 0x0200);
 }
 
-/* Tipo 4 ($8958): inicializador + piscar. Primeira passada: $A = $170DA,
- * +$16 = $18, posicao; a cada $18 quadros inverte o bit $80 de +$2. */
+/* Type 4 ($8958): initializer + blink. First pass: $A = $170DA,
+ * +$16 = $18, position; every $18 frames invert the $80 bit of +$2. */
 static void obj_type4(GaMachine *m, u32 a0)
 {
     u8 was = m->ram[a0 & 0xFFFF];
@@ -446,8 +446,8 @@ static void obj_type4(GaMachine *m, u32 a0)
     }
 }
 
-/* Tipo 5 ($8992): cursor do menu — X sai da tabela apontada por +$3C,
- * indexada pelo byte apontado por +$38. */
+/* Type 5 ($8992): menu cursor — X exits the table pointed to by +$3C,
+ * indexed by the byte pointed to by +$38. */
 static void obj_type5(GaMachine *m, u32 a0)
 {
     u8 was = m->ram[a0 & 0xFFFF];
@@ -462,11 +462,11 @@ static void obj_type5(GaMachine *m, u32 a0)
 }
 
 /* ------------------------------------------------------------------ */
-/* Apoio: fade para preto, wipe, pisca e presets                       */
+/* Support: fade to black, wipe, blink, and presets                       */
 /* ------------------------------------------------------------------ */
 
-/* $3068: fade do staging $C080 até preto, 8 passadas x 2 uploads ($C11E).
- * Usado pelo menu do título e pela tela de opções antes de trocar de modo. */
+/* $3068: fade from staging $C080 to black, 8 passes x 2 uploads ($C11E).
+ * Used by the title menu and the options screen before switching modes. */
 void ga_fade_to_black(GaMachine *m)
 {
     int outer;
@@ -495,17 +495,17 @@ void ga_fade_to_black(GaMachine *m)
     }
 }
 
-/* $359E: transferência pendente do "wipe" ($C1B2 = altura-1, $C1B3 = largura-1,
- * $C1B4 = valor, $C1B6 = entrada de 4 comandos). Chamada pelo ISR ($C1C).
+/* $359E: pending transfer of the "wipe" ($C1B2 = height-1, $C1B3 = width-1,
+ * $C1B4 = value, $C1B6 = input of 4 commands). Called by ISR ($C1C).
  *
- * Cada passada desenha a moldura de 1 célula do retângulo que cresce (o wipe
- * $3506) ou encolhe ($354E): borda de cima (cmd0, horizontal, largura+1),
- * borda de baixo (cmd1, horizontal, largura+1) e as laterais (cmd0/cmd3,
- * verticais, altura+1). O passo vertical é o R15 = $80 (128 bytes = 1 linha da
- * tabela de nomes de 64 células) e o horizontal é o R15 = 2 — por isso o
- * $8F02 é reescrito antes da 3ª escrita: com o R15 = $80 herdado do $35C8 a
- * borda de baixo sairia vertical e a moldura não fecharia (era o "degrau"
- * preto que sobrava no plano A; conferido contra ga_st1full f1390/f1400). */
+ * Each step draws the 1-cell border of the growing (the wipe
+ * $3506) or shrinking ($354E) rectangle: top edge (cmd0, horizontal, width+1),
+ * bottom edge (cmd1, horizontal, width+1) and the sides (cmd0/cmd3,
+ * vertical, height+1). The vertical step is R15 = $80 (128 bytes = 1 line of the
+ * 64-cell name table) and the horizontal step is R15 = 2 — therefore $8F02 is
+ * rewritten before the 3rd write: with R15 = $80 inherited from $35C8 the
+ * bottom edge would exit vertically and the border would not close (it was the
+ * black "step" remaining on plane A; confirmed against ga_st1full f1390/f1400). */
 void ga_wipe_step(GaMachine *m)
 {
     u8 d3 = m->ram[0xC1B2];
@@ -532,7 +532,7 @@ void ga_wipe_step(GaMachine *m)
     ga_vdp_ctrl(m, (u16)cmds[0]);
     for (i = 0; i <= (int)d3; i++)             /* $35D2 bsr $35F4: altura+1 */
         ga_vdp_data(m, d5);
-    ga_vdp_ctrl(m, 0x8F02);                    /* R15 = 2 (ver o comentário) */
+    ga_vdp_ctrl(m, 0x8F02);                    /* R15 = 2 (see the comment) */
     ga_vdp_ctrl(m, (u16)(cmds[1] >> 16));      /* $35D4 */
     ga_vdp_ctrl(m, (u16)cmds[1]);
     for (i = 0; i <= (int)d4; i++)             /* $35D8 bsr $3606: largura+1 */
@@ -548,10 +548,10 @@ void ga_wipe_step(GaMachine *m)
     ga_vdp_ctrl(m, 0x8F02);                    /* $35FC: R15 = 2 */
 }
 
-/* $354E: arma o wipe — 14 passadas x 4 VBlanks, encolhendo os retângulos.
- * Recebe o d1 do chamador como na ROM: o byte baixo é a cor do bloco $ABC0
- * ($3722/$2DDC) e d1 & $6000 a paleta ($C1B4 = $855E | (d1 & $6000)). A
- * seleção usa d1 = $600F, a demo/fase $200F, o GAME OVER $2009, o STAGE
+/* $354E: arms the wipe — 14 passes x 4 VBlanks, shrinking the rectangles.
+ * Receives d1 from the caller as in the ROM: the low byte is the color of block $ABC0
+ * ($3722/$2DDC) and d1 & $6000 the palette ($C1B4 = $855E | (d1 & $6000)). The
+ * selection uses d1 = $600F, the demo/phase $200F, the GAME OVER $2009, the STAGE
  * CLEAR $4001. */
 void ga_wipe_start_color(GaMachine *m, u16 d1)
 {
@@ -560,9 +560,8 @@ void ga_wipe_start_color(GaMachine *m, u16 d1)
     int pass, i;
     u16 d3 = 0x001B, d4 = 0x0027;
 
-    /* $3722: bloco do wipe na VRAM $ABC0 (bloco $55E) pelo $2DDC com os dois
-     * longs de $3744 ($FFFFFFFF): cada bit 1 vira o nibble d1 (a cor do
-     * chamador, byte baixo & $F) e cada bit 0 o nibble d2 = 0. */
+    /* $3722: wipe block in VRAM $ABC0 (block $55E) by $2DDC with the two
+     * longs from $3744 ($FFFFFFFF): each bit 1 becomes nibble d1 (caller's color, low byte & $F) and each bit 0 becomes nibble d2 = 0. */
     ga_vdp_ctrl(m, 0x6BC0);                    /* $3728 */
     ga_vdp_ctrl(m, 0x0002);
     {
@@ -598,13 +597,13 @@ void ga_wipe_start_color(GaMachine *m, u16 d1)
     }
 }
 
-/* $354E com o d1 da seleção de personagem ($40F4/$410E: d1 = $600F). */
+/* $354E with the character selection d1 ($40F4/$410E: d1 = $600F). */
 void ga_wipe_start(GaMachine *m)
 {
     ga_wipe_start_color(m, 0x600F);            /* $4100: d1 = $600F */
 }
 
-/* $3D54: pisca a cor 14 da CRAM com a tabela $3D8A (menu e opções). */
+/* $3D54: blink color 14 of the CRAM with table $3D8A (menu and options). */
 static void ga_title_blink(GaMachine *m)
 {
     m->ram[0xC1AE] = (u8)(m->ram[0xC1AE] - 1);
@@ -620,9 +619,9 @@ static void ga_title_blink(GaMachine *m)
     }
 }
 
-/* $3BA4: aplica o preset de controle $FE36 — reescreve as 3 linhas de
- * VRAM $0764/$3E64/$4640 (offsets em $17182 + preset*3, dados em $1716C)
- * com o tile base $C110 e aponta $FE38 para o remapeamento $17194. */
+/* $3BA4: applies the control preset $FE36 — rewrites the 3 lines of
+ * VRAM $0764/$3E64/$4640 (offsets at $17182 + preset*3, data at $1716C)
+ * with base tile $C110 and points $FE38 to the remap $17194. */
 static void ga_options_control(GaMachine *m)
 {
     u32 d0 = (u32)m->ram[0xFE36] * 3u;
@@ -642,7 +641,7 @@ static void ga_options_control(GaMachine *m)
             u8 b = m->rom[p++];
             if (b == 0xFF)
                 break;
-            if (b == 0xFE) {                   /* $2E34: próxima linha */
+            if (b == 0xFE) {                   /* $2E34: next line */
                 cmds[i] += 0x800000u;
                 ga_vdp_ctrl(m, (u16)(cmds[i] >> 16));
                 ga_vdp_ctrl(m, (u16)cmds[i]);
@@ -653,7 +652,7 @@ static void ga_options_control(GaMachine *m)
     }
 }
 
-/* $3D1E: mostra $C1A4+1 em 2 dígitos na VRAM $DA60 (fonte base $C110). */
+/* $3D1E: displays $C1A4+1 in 2 digits in VRAM $DA60 (base font $C110). */
 static void ga_soundtest_display(GaMachine *m)
 {
     u8 d0 = (u8)(m->ram[0xC1A4] + 1);
@@ -671,19 +670,19 @@ static void ga_soundtest_display(GaMachine *m)
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 2 — seleção de personagem ($4016)                              */
+/* Mode 2 — character selection ($4016)                              */
 /* ------------------------------------------------------------------ */
 
-/* $F410: DMA de `words` palavras da ROM (a6) para o VDP (comando d7).
- * O original programa R19..R23 e dispara a DMA; aqui a transferência é
- * síncrona — o estado final da VRAM é o mesmo. */
+/* $F410: DMA of `words` words from ROM (a6) to the VDP (command d7).
+ * The original program R19..R23 triggers the DMA; here the transfer is
+ * synchronous — the final VRAM state is the same. */
 static void ga_dma_rom(GaMachine *m, u32 cmd, u32 src, u32 words)
 {
     ga_dma_f410(m, cmd, src, words);
 }
 
-/* $2E60: decodifica o Nemesis em `pos` e escreve no endereço corrente do VDP
- * (o chamador emite o comando antes). */
+/* $2E60: decodes Nemesis into `pos` and writes to the current VDP address
+ * (the caller emits the command before). */
 static void ga_nemesis_to_vdp(GaMachine *m, u32 pos, u8 *buf, u32 bufsz)
 {
     u32 used = 0, out, i;
@@ -695,10 +694,10 @@ static void ga_nemesis_to_vdp(GaMachine *m, u32 pos, u8 *buf, u32 bufsz)
         ga_vdp_data(m, (u16)((buf[i] << 8) | buf[i + 1]));
 }
 
-/* $436E: os 3 objetos tipo 7 (personagens) da seleção em $D000 (P1) e, em
- * modo de 2 jogadores ($C105 bit4), mais 3 em $D180 (P2). Cada um guarda em
- * +$38/+$3C os estados dos jogadores, o centro da órbita em +$66/+$68, o
- * raio em +$62/+$64 e o índice do personagem (1..3) em +$5E. */
+/* $436E: the 3 type 7 objects (characters) from the selection in $D000 (P1) and, in
+ * 2-player mode ($C105 bit4), 3 more in $D180 (P2). Each stores in
+ * +$38/+$3C the players' states, the orbit center in +$66/+$68, the
+ * radius in +$62/+$64 and the character index (1..3) in +$5E. */
 static void ga_select_objects(GaMachine *m)
 {
     int set;
@@ -709,7 +708,7 @@ static void ga_select_objects(GaMachine *m)
         if (set && !(m->ram[0xC105] & 0x10))
             break;
         a0 = set ? 0xFFD180u : 0xFFD000u;
-        a1p = set ? 0xFFFFC1A8u : 0xFFFFC1A0u; /* $38 (endereço de RAM completo) */
+        a1p = set ? 0xFFFFC1A8u : 0xFFFFC1A0u; /* $38 (full RAM address) */
         a2p = set ? 0xFFFFC1A0u : 0xFFFFC1A8u; /* $3C */
         cx = 0x0130;                           /* d0 -> +$66 */
         cy = set ? 0x0140 : 0x00C0;            /* d1 -> +$68 */
@@ -733,11 +732,11 @@ static void ga_select_objects(GaMachine *m)
     }
 }
 
-/* Tipo 7 ($4424): personagem girando em torno do centro. O passo vem de
- * +$2 do estado do jogador ($10 = direita, $F0 = esquerda). Quando o ângulo
- * cruza um múltiplo de $1000 (frente), fixa o personagem (+$4) e para o
- * giro; se o objeto é o confirmado pelo jogador (ou o outro jogador pegou o
- * mesmo personagem), esconde (bit7 de +$2). */
+/* Type 7 ($4424): character rotating around the center. The step comes from
+ * +$2 of the player's state ($10 = right, $F0 = left). When the angle
+ * crosses a multiple of $1000 (front), lock the character (+$4) and stop the
+ * rotation; if the object is confirmed by the player (or the other player
+ * grabbed the same character), hide it (bit7 of +$2). */
 static void obj_type7(GaMachine *m, u32 a0)
 {
     u32 a1, a2;
@@ -778,9 +777,9 @@ static void obj_type7(GaMachine *m, u32 a0)
     }
 }
 
-/* $42A0: mostrador da cena da seleção (código secreto de seleção de fase) —
- * cima/baixo mudam $FE2C (0..7) e escreve $C110 + $FE2C + 2 na VRAM $C082.
- * Só roda quando $C1B0 != 0 ($4298 tst.w / bne). */
+/* $42A0: scene selection dashboard (secret phase selection code) —
+ * up/down changes $FE2C (0..7) and writes $C110 + $FE2C + 2 to VRAM $C082.
+ * Only runs when $C1B0 != 0 ($4298 tst.w / bne). */
 static void ga_select_scene_display(GaMachine *m)
 {
     u16 d0 = m->ram[0xC177];
@@ -803,8 +802,8 @@ static void ga_select_art_base(GaMachine *m, u32 a6)
     ga_write16(m, a6, (u16)(d0 << 8));
 }
 
-/* $412A: d0 = personagem confirmado (1..3); grava o índice-1 em +$7 e os 2
- * ponteiros de arte da tabela $4140 em +$8/+$C da lista a1. */
+/* $412A: d0 = confirmed character (1..3); writes index-1 to +$7 and the 2
+ * art pointers from table $4140 to +$8/+$C of list a1. */
 static void ga_select_char_art(GaMachine *m, u8 d0, u32 a1)
 {
     u32 a2;
@@ -817,7 +816,7 @@ static void ga_select_char_art(GaMachine *m, u8 d0, u32 a1)
     ga_write32(m, a1 + 0x0C, ga_read32(m, a2 + 4));
 }
 
-/* Inicialização equivalente à confirmação do jogador na tela de seleção. */
+/* Initialization equivalent to player confirmation on the selection screen. */
 void ga_direct_player_init(GaMachine *m, u8 character)
 {
     ga_write16(m, 0xFFFE7C, 0x0300);
@@ -826,9 +825,9 @@ void ga_direct_player_init(GaMachine *m, u8 character)
     ga_select_char_art(m, (u8)(character + 1), 0xFFFE7C);
 }
 
-/* $4158/$4182: leitura dos 2 jogadores. Estado por jogador ($C1A0/$C1A8):
- * +0 bit0 = selecionando, +2 = passo do giro (0 = parado), +4 = personagem
- * atual (do objeto na frente), +5 = confirmado. */
+/* $4158/$4182: read the 2 players. State per player ($C1A0/$C1A8):
+ * +0 bit0 = selecting, +2 = spin step (0 = stopped), +4 = current character
+ * (of the object in front), +5 = confirmed. */
 static void ga_select_input(GaMachine *m)
 {
     int p;
@@ -871,9 +870,9 @@ static void ga_select_input(GaMachine *m)
     }
 }
 
-/* $41DC: init do modo 2 — limpa, carrega fonte/arte/paletas, monta a tabela
- * de nomes do plano B ($E186/$E418/$E980), cria os objetos tipo 7, liga o
- * VBlank, faz o fade e pede a música $89. */
+/* $41DC: init of mode 2 — clears, loads font/art/palettes, builds the
+ * name table for plane B ($E186/$E418/$E980), creates type 7 objects, enables
+ * VBlank, performs the fade, and requests music $89. */
 static void ga_select_init(GaMachine *m)
 {
     static u8 nbuf[0x4000];
@@ -912,31 +911,31 @@ static void ga_select_init(GaMachine *m)
     ga_vdp_ctrl(m, 0x0000);
     ga_nemesis_to_vdp(m, 0x2F1FC, nbuf, sizeof nbuf);
     pos = 0x2E89C;                             /* $42F4: RLE -> $E418 (8x11) */
-    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 como na ROM */
+    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 as in ROM */
     ga_row_copy_words(m, 0x64180003u, &m->ram[0x2000], 8, 11);
     pos = 0x2E8C8;                             /* $4310: RLE -> $E980 (32x9) */
-    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 como na ROM */
+    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 as in ROM */
     ga_row_copy_words(m, 0x69800003u, &m->ram[0x2000], 32, 9);
     ga_hscroll_shadow_full(m);                 /* $432C bra $2CA2 */
 
     pos = 0x2E87A;                             /* $4266: RLE -> $E186 (25x3) */
-    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 como na ROM */
+    ga_plane_words_decode(m, &pos, 0x6000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 as in ROM */
     ga_row_copy_words(m, 0x61860003u, &m->ram[0x2000], 25, 3);
 
     ga_select_objects(m);                      /* $427E bsr $436E */
     ga_vblank_shadow_on(m);                    /* $4286 bsr $2C7C */
     ga_wait_vblank(m);                         /* $428A bsr $CBC */
     ga_cram_lerp(m);                           /* $428E bsr $2FBE */
-    ga_stage_sound_cmd(m, 0x89);                     /* $4292: música $89 */
+    ga_stage_sound_cmd(m, 0x89);                     /* $4292: music $89 */
 }
 
-/* $4016: modo 2 (seleção de personagem). */
+/* $4016: mode 2 (character selection). */
 void ga_mode_select(GaMachine *m)
 {
     u8 was = m->ram[0xC172];
     m->ram[0xC172] = (u8)(was | 0x80);         /* $4016: bset #7,$C172 */
     if (!(was & 0x80)) {                       /* $401C beq: toda entrada no modo */
-        m->select_first = 1;                   /* (só registro para os testes) */
+        m->select_first = 1;                   /* (just for logging tests) */
         ga_select_init(m);                     /* $41DC */
         return;
     }
@@ -955,9 +954,9 @@ void ga_mode_select(GaMachine *m)
         if (d0 == 0x66)                        /* $4068-$406E */
             m->ram[0xFE34] = 9;
     }
-    /* $4074 bsr $4298: `tst.w $C1B0 / bne $42A0` — o seletor de cena só
-     * aparece com o código secreto ($C1B0 = 1 pelo combo $96). (O trainer
-     * trocava o `tst` por `bra.b $429C`, deixando o desvio pelo Z anterior.) */
+    /* $4074 bsr $4298: `tst.w $C1B0 / bne $42A0` — the scene selector only
+     * appears with the secret code ($C1B0 = 1 by the $96 combo). (The trainer
+     * swapped the `tst` with `bra.b $429C`, bypassing the previous Z branch.) */
     if (ga_read16(m, 0xFFC1B0) != 0)
         ga_select_scene_display(m);
     return;
@@ -984,16 +983,16 @@ start:                                         /* $407A */
         ga_write16(m, 0xFFC170, 0x0034);       /* $4108: modo 13 */
     } else {
         ga_write16(m, 0xFFC170, 0x000C);       /* $40F4: modo 3 */
-        ga_stage_sound_cmd(m, 0xE0);                 /* $40FA: música $E0 */
+        ga_stage_sound_cmd(m, 0xE0);                 /* $40FA: music $E0 */
     }
     ga_wipe_start(m);                          /* $4100/$410E bra $354E */
 }
 
-/* $5790 (tipo 6): o personagem que caminha no mapa do modo $18. O init
- * aponta a arte $14316, arma o contador $C324 e a posição inicial pela
- * tabela $57CC[cena]; o quadro lê os pontos do caminho em $5950[cena]
- * (pares d6,d7 terminados por um byte com bit7), desenha o bloco do mapa
- * ($FF2000) no plano A e anda 1 px na direção da tabela $58D3. */
+/* $5790 (type 6): the character that walks on the map in mode $18. The init
+ * points to the art $14316, weapon counter $C324 and initial position from
+ * the table $57CC[scene]; the frame reads the path points in $5950[scene]
+ * (d6,d7 pairs ending with a byte with bit7), draws the map block
+ * ($FF2000) on plane A and moves 1 px in the direction of the table $58D3. */
 static void obj_type6(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {           /* $5790 bset/beq */
         u16 scene;
@@ -1072,8 +1071,8 @@ l_58c0:
     }
 }
 
-/* $B638: cursor da lista de sprites em $C184 ($CB00), roda os 64 objetos e
- * "retorna" para o montador de lista $B506 (no original é a tail call do pea). */
+/* $B638: sprite list cursor at $C184 ($CB00), iterates through the 64 objects and
+ * "returns" to the list builder $B506 (in the original, it's the pea tail call). */
 static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check);
 
 void ga_objects_run(GaMachine *m)
@@ -1100,7 +1099,7 @@ void ga_objects_run(GaMachine *m)
         else if ((type & 0x7F) == 6)
             obj_type6(m, base);                 /* $5790 (mapa do modo $18) */
         else if ((type & 0x7F) == 7)
-            obj_type7(m, base);                 /* $4424 (seleção de personagem) */
+            obj_type7(m, base);                 /* $4424 (character selection) */
         else if ((type & 0x7F) != 0)            /* $B76C[0] = $B70E: rts */
             stage_obj_dispatch_other(m, base, 0);   /* $B73A: jmp $B76C(pc,d0) */
     }
@@ -1111,9 +1110,8 @@ void ga_objects_run(GaMachine *m)
 /* Motor do stage ($B662) — jogadores, alvos e objetos de $D100/$D500  */
 /* ================================================================== */
 
-/* $B17E: mata o objeto quando ele sai da faixa vertical ($18 + $70 > $2C0).
- * Só age nos modos $0C/$1C/$34/$38/$24/$10 e dentro de $D100..$D400; nos
- * modos de stage decrementa o contador de objetos vivos ($C26C). */
+/* $B17E: destroys the object when it leaves the vertical range ($18 + $70 > $2C0).
+ * Only acts in modes $0C/$1C/$34/$38/$24/$10 and within $D100..$D400; in stage modes it decrements the live object counter ($C26C). */
 static void stage_obj_kill_y(GaMachine *m, u32 a0) {
     u32 d0;
     if (m->ram[(a0 + 2) & 0xFFFF] & 0x01)
@@ -1136,7 +1134,7 @@ kill:
     ga_object_kill(m, a0);                      /* $B41C */
 }
 
-/* $B1D4: idem para o eixo X ($1C + $E0 > $500). */
+/* $B1D4: same for the X axis ($1C + $E0 > $500). */
 static void stage_obj_kill_x(GaMachine *m, u32 a0) {
     u32 d0;
     if (m->ram[(a0 + 2) & 0xFFFF] & 0x01)
@@ -1159,15 +1157,15 @@ kill:
     ga_object_kill(m, a0);
 }
 
-/* $BD7C: colisão entre os dois jogadores (modo de 2 jogadores). Compara a
- * distância em $20 e, se < 8, liga o "empurrão" (marca +$38/+$44). */
+/* $BD7C: collision between the two players (2-player mode). Compares the
+ * distance in $20 and, if < 8, enables the "push" (marks +$38/+44). */
 static void stage_duel_collide(GaMachine *m) {
     u32 a0 = 0xFFD000, a3 = 0xFFD080;
     s32 d0 = (s16)(ga_read16(m, a0 + 0x20) - ga_read16(m, a3 + 0x20));
     if (d0 < 0) d0 = -d0;
     if (d0 >= 8)
         return;
-    /* $BD98: só quando os dois estão "vivos" e sem o bit de estado $2 */
+    /* $BD98: only when both are "alive" and without the $2 status bit */
     if ((m->ram[(a0 + 2) & 0xFFFF] & 0x02) &&
         !(m->ram[(a3 + 2) & 0xFFFF] & 0x04) &&
         !(m->ram[(a3 + 3) & 0xFFFF] & 0x01)) {
@@ -1218,13 +1216,12 @@ push_a3:
         m->ram[(a3 + 0x44) & 0xFFFF] |= 0x01;
 }
 
-/* $B39A: integra a posição do objeto (vx/vy e o "chão"), com o deslocamento
- * da câmera ($C204/$C208) aplicado quando o objeto não está travado no mundo. */
+/* $B39A: integrates the object's position (vx/vy and the "floor"), with the camera offset ($C204/$C208) applied when the object is not locked to the world. */
 static void stage_obj_integrate(GaMachine *m, u32 a0) {
     u32 d1 = 0;
     u32 d0;
 
-    if (m->ram[0xC1C1] & 0x01)                  /* $B39A: jogo congelado */
+    if (m->ram[0xC1C1] & 0x01)                  /* $B39A: frozen game */
         return;
     if (!(m->ram[(a0 + 2) & 0xFFFF] & 0x01))
         d1 = (u32)0 - ga_read32(m, 0xFFC204);   /* d1 = -$C204 */
@@ -1232,7 +1229,7 @@ static void stage_obj_integrate(GaMachine *m, u32 a0) {
     d0 += d1;
     ga_write32(m, a0 + 0x5A, ga_read32(m, a0 + 0x5A) + d0);     /* $B3B8 add.l */
     ga_write16(m, a0 + 0x5A,
-               (u16)(ga_read16(m, a0 + 0x5A) & 0x3FF));         /* $B3BC andi.w: só a palavra alta */
+               (u16)(ga_read16(m, a0 + 0x5A) & 0x3FF));         /* $B3BC andi.w: only the upper word */
     d0 = ga_read32(m, a0 + 0x30);
     ga_write32(m, a0 + 0x20, ga_read32(m, a0 + 0x20) + d0);
     d0 += d1;
@@ -1242,11 +1239,11 @@ static void stage_obj_integrate(GaMachine *m, u32 a0) {
         d0 += d2;
     }
     ga_write32(m, a0 + 0x18, ga_read32(m, a0 + 0x18) + d0);
-    /* $B3DA..$B400: na diagonal (+$30 e +$2C não nulos) a ROM tira $8000 da
-     * velocidade X. `bmi $B3F8` PULA a negação quando vx < 0; com vx >= 0 nega
-     * d1 E d0 ($B3F4/$B3F6). O `cmpi.l #$10000 / bcc` é sem sinal: com d0
-     * negativo (os dois casos) o d1 fica. Com vz ou vx nulos, d0 é o que sobrou
-     * da soma de Y ($B3D6) e d1 = 0 de qualquer jeito. */
+    /* $B3DA..$B400: on the diagonal (+$30 and +$2C are non-zero) the ROM subtracts $8000 from
+     * the velocity X. `bmi $B3F8` SKIPS the negation when vx < 0; with vx >= 0 it negates
+     * d1 and d0 ($B3F4/$B3F6). The `cmpi.l #$10000 / bcc` is unsigned: with d0
+     * negative (in both cases) d1 remains. With vz or vx zero, d0 is what remains
+     * from the sum of Y ($B3D6) and d1 = 0 anyway. */
     d1 = 0;                                         /* $B3DA */
     if (ga_read32(m, a0 + 0x30) != 0 &&             /* $B3DC tst.l $30 */
         ga_read32(m, a0 + 0x2C) != 0) {             /* $B3E2 tst.l $2C */
@@ -1265,8 +1262,8 @@ static void stage_obj_integrate(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x1C, ga_read32(m, a0 + 0x1C) + d0);
 }
 
-/* $B33C: grampeia o objeto no chão da faixa vertical ($18 < $15C empurra
- * para baixo) e nos limites horizontais ($B0..$190). */
+/* $B33C: pins the object to the floor of the vertical lane ($18 < $15C pushes
+ * downward) and at the horizontal limits ($B0..$190). */
 static void stage_obj_floor_clamp(GaMachine *m, u32 a0) {
     u16 d7 = ga_stage_bfd6(m, a0, 0, -8, NULL, NULL, NULL);
     if (d7 != 0x8200) {
@@ -1287,10 +1284,10 @@ static void stage_obj_floor_clamp(GaMachine *m, u32 a0) {
         }
     }
     if ((u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F) != 0x68) {
-        /* Widescreen: o grampo de tela do console ($B0..$190 = 48 px de margem
-         * num quadro de 320) acompanha o xoff; senão o jogador para 48 px
-         * DENTRO da vista larga ("parede invisível") e a área extra fica
-         * inalcançável. Com xoff = 0 são os valores do original. */
+        /* Widescreen: the console screen clamp ($B0..$190 = 48 px margin
+         * in a 320-frame) follows xoff; otherwise the player stops 48 px
+         * INSIDE the wide view ("invisible wall") and the extra area becomes
+         * unreachable. With xoff = 0 are the original values. */
         u16 lo = (u16)(0x00B0 - (u16)ga_wide_xoff(m));
         u16 hi = (u16)(0x0190 + (u16)ga_wide_xoff(m));
         if (ga_read16(m, a0 + 0x1C) >= hi)
@@ -1300,8 +1297,8 @@ static void stage_obj_floor_clamp(GaMachine *m, u32 a0) {
     }
 }
 
-/* $B1F8: leva a câmera para o jogador (velocidade de 1 px/quadro em 16.16) e
- * aplica os overrides do script ($C23E/$C242); $10C6 grampeia nos limites. */
+/* $B1F8: moves the camera to the player (speed of 1 px/frame in 16.16) and
+ * applies the script overrides ($C23E/$C242); $10C6 clips to the bounds. */
 static void stage_obj_camera_lead(GaMachine *m) {
     u8 mode = m->ram[0xC173];
     int b312 = 0;
@@ -1391,8 +1388,8 @@ static void stage_obj_camera_lead(GaMachine *m) {
     }
 }
 
-/* $C3CA: para cada objeto de `a1` (d7+1 slots, stride $80) ativo com o flag
- * $48 bit5, guarda (distância², ponteiro, lado) na lista `a2`; senão -1. */
+/* $C3CA: for each active object of `a1` (d7+1 slots, stride $80) with the flag
+ * $48 bit5, store (distance², pointer, side) in list `a2`; otherwise -1. */
 static void stage_target_scan(GaMachine *m, u32 a0, u32 a1, u32 a2, int d7,
                               int d4) {
     int i;
@@ -1417,14 +1414,14 @@ static void stage_target_scan(GaMachine *m, u32 a0, u32 a1, u32 a2, int d7,
     }
 }
 
-/* $C0EC: alvos dos jogadores ($D000/$D080 contra $D100).
+/* $C0EC: player targets ($D000/$D080 against $D100).
  *
- * O $C1A8 seleciona QUATRO alvos (dois por jogador): d3/d4 = 1º/2º do P1
- * (vão para $C700/$C708), d5/d6 = 1º/2º do P2 ($C73C/$C744). O port só tinha
- * d3/d5b e gravava o SEGUNDO alvo do P1 em $C73C (slot do P2): com 1 jogador
- * o $46 da onda 4 era marcado como alvo do P2 (+$48 bit3) e a AI mirava o
- * $D080 vazio — a direção saía errada (o par andava para o fundo e caía no
- * cenário). Ver docs/PLANO-JOGO.md §5.16. */
+ * The $C1A8 selects FOUR targets (two per player): d3/d4 = 1st/2nd of P1
+ * (go to $C700/$C708), d5/d6 = 1st/2nd of P2 ($C73C/$C744). The port only had
+ * d3/d5b and wrote the SECOND target of P1 to $C73C (P2 slot): with 1 player
+ * the $46 of wave 4 was marked as P2 target (+$48 bit3) and the AI aimed at the
+ * empty $D080 — the direction came out wrong (the pair walked to the back and fell
+ * into the scene). See docs/PLANO-JOGO.md §5.16. */
 void ga_stage_targets_players(GaMachine *m) {
     int d5 = 0;
     int i;
@@ -1445,7 +1442,7 @@ void ga_stage_targets_players(GaMachine *m) {
     {
         int n = d5 + 1;                          /* entradas de 10 bytes */
         u32 sorted = 0xFFC778;
-        for (i = 0; i < n; i++) {                /* $C166: seleção */
+        for (i = 0; i < n; i++) {                /* $C166: selection */
             u32 a0 = 0xFFC700;
             u32 d0 = 0xFFFFFFFFu, d2 = 0xFFFFFFFFu;
             u16 d3i = 0xFFFF;
@@ -1543,7 +1540,7 @@ void ga_stage_targets_players(GaMachine *m) {
     }
 }
 
-/* $C2C2: alvos dos inimigos ($D400/$D480 contra $D100). */
+/* $C2C2: targets for enemies ($D400/$D480 against $D100). */
 void ga_stage_targets_enemies(GaMachine *m) {
     int d5 = 0;
     int k;
@@ -1624,26 +1621,26 @@ void ga_stage_targets_enemies(GaMachine *m) {
 }
 
 /* ------------------------------------------------------------------ */
-/* $8774 — streamer de quadros de animação (chamado pelo ISR)          */
+/* $8774 — animation frame streamer (called by ISR)          */
 /* ------------------------------------------------------------------ */
 
-/* $F410: DMA de `words` palavras de um endereço do 68k (ROM ou RAM) para
- * o VDP com o comando d7 (o chamador emite o comando antes). */
+/* $F410: DMA of `words` words from a 68k address (ROM or RAM) to
+ * the VDP with command d7 (the caller issues the command first). */
 static void ga_dma_words(GaMachine *m, u32 cmd, u32 src, u32 words) {
     ga_dma_f410(m, cmd, src, words);
 }
 
-/* $87EA: um streamer de animação. a1 = par pedido/atual ($D070/$D072),
- * a4 = par base-da-fonte/tabela ($D074/$D078). Quando o índice pedido muda,
- * percorre a entrada da tabela: (palavra contagem, palavra deslocamento)
- * até uma contagem negativa, subindo cada parte para a VRAM com o comando
- * d7 (que avança 2*contagem palavras por parte). */
+/* $87EA: an animation streamer. a1 = requested/current pair ($D070/$D072),
+ * a4 = base-source/entry pair ($D074/$D078). When the requested index changes,
+ * traverse the table entry: (count word, offset word)
+ * until a negative count, lifting each part to VRAM with command
+ * d7 (which advances 2*count words per part). */
 static void stage_anim_streamer(GaMachine *m, u32 d7, u32 a1, u32 a4) {
     u16 req = ga_read16(m, a1);
     u32 a6, table, p;
 
     if (req == ga_read16(m, a1 + 2))
-        return;                                   /* $87EC: já atualizado */
+        return;                                   /* $87EC: already updated */
     ga_write16(m, a1 + 2, req);                   /* $87F0 */
     a6 = ga_read32(m, a4);                        /* $87F4 */
     table = ga_read32(m, a4 + 4);                 /* $87F6 */
@@ -1661,9 +1658,8 @@ static void stage_anim_streamer(GaMachine *m, u32 d7, u32 a1, u32 a4) {
     }
 }
 
-/* $8774: o gancho de animação do VBlank (jsr $C4A). Sobe os quadros de
- * animação dos jogadores (VRAM $B400/$BA00) e dos dois bancos de inimigos
- * ($9800/$9C00 ou $A000/$A400, alternados pelo bit0 do contador $C17B). */
+/* $8774: VBlank animation hook (jsr $C4A). Increments player animation frames (VRAM $B400/$BA00) and the two enemy banks
+ * ($9800/$9C00 or $A000/$A400, alternated by bit0 of counter $C17B). */
 void ga_vblank_anim_upload(GaMachine *m) {
     if (m->ram[0xC173] == 0x2C || m->ram[0xC173] == 0x30) {   /* $877A */
         stage_anim_streamer(m, 0x74000002u, 0xFFD070, 0xFFD074);
@@ -1684,12 +1680,12 @@ void ga_vblank_anim_upload(GaMachine *m) {
 }
 
 /* ------------------------------------------------------------------ */
-/* HUD ($1ECE/$1DFE/$20C2/$2260) — texto, barras e créditos no plano A */
+/* HUD ($1ECE/$1DFE/$20C2/$2260) — text, bars, and credits on plane A */
 /* ------------------------------------------------------------------ */
 
-/* $2E12: escreve o comando d7 e o stream de bytes em `pos` (tabela na ROM):
- * $FE avança uma linha (+$800000), $FF termina; qualquer outro byte vira a
- * word `base + byte` no port de dados. */
+/* $2E12: writes the d7 command and the byte stream in `pos` (table in ROM):
+ * $FE advances a line (+$800000), $FF ends; any other byte becomes the
+ * word `base + byte` on the data port. */
 static void hud_emit_stream(GaMachine *m, u32 d7, u32 pos, u16 base)
 {
     ga_vdp_ctrl(m, (u16)(d7 >> 16));
@@ -1708,8 +1704,8 @@ static void hud_emit_stream(GaMachine *m, u32 d7, u32 pos, u16 base)
     }
 }
 
-/* $1F88: escreve uma string de palavras do HUD: $FFFF termina, $FFFE desce uma
- * linha, $FFFD desce duas, $FFFC limpa 3 linhas de (word+1) zeros e termina. */
+/* $1F88: writes a string of HUD words: $FFFF ends, $FFFE goes down a
+ * line, $FFFD goes down two, $FFFC clears 3 lines of (word+1) zeros and ends. */
 static void hud_text_run(GaMachine *m, u32 d7, u32 p)
 {
     ga_vdp_ctrl(m, (u16)(d7 >> 16));
@@ -1749,8 +1745,8 @@ static void hud_text_run(GaMachine *m, u32 d7, u32 p)
     }
 }
 
-/* $1F62: barra de magia — tabela $1FE4 pelo índice +7 (personagem) e entrada
- * +4 (nível); o nível != 0 desenha antes a entrada 1 (a base da barra). */
+/* $1F62: magic bar — table $1FE4 by index +7 (character) and entry
+ * +4 (level); if level != 0, draw entry 1 (the base of the bar) first. */
 static void hud_magic_bar(GaMachine *m, u32 d7, u32 a0)
 {
     u32 a1 = ga_read32(m, 0x1FE4u + (u32)m->ram[(a0 + 7) & 0xFFFF] * 4u);
@@ -1760,7 +1756,7 @@ static void hud_magic_bar(GaMachine *m, u32 d7, u32 a0)
     hud_text_run(m, d7, ga_read32(m, a1 + d0));
 }
 
-/* $2BE6 com a fonte na ROM: d6+1 words por linha, d5+1 linhas. */
+/* $2BE6 with the font in ROM: d6+1 words per line, d5+1 lines. */
 static void hud_rom_rows(GaMachine *m, u32 d7, u32 src, int d6, int d5)
 {
     int r, c;
@@ -1775,21 +1771,21 @@ static void hud_rom_rows(GaMachine *m, u32 d7, u32 src, int d6, int d5)
     }
 }
 
-/* $1FF0: bloco 2x2 da tabela $1740E (índice +7) — o ícone do personagem. */
+/* $1FF0: 2x2 block of the $1740E table (index +7) — the character icon. */
 static void hud_blocks_1ff0(GaMachine *m, u32 d7, u32 a0)
 {
     u32 a6 = 0x1740Eu + (u32)m->ram[(a0 + 7) & 0xFFFF] * 8u;
     hud_rom_rows(m, d7, a6, 1, 1);
 }
 
-/* $1F48: bloco 1x2 da tabela $173FE (índice +0) — a borda do ícone. */
+/* $1F48: 1x2 block of table $173FE (index +0) — icon border. */
 static void hud_blocks_1f48(GaMachine *m, u32 d7, u32 a0)
 {
     u32 a6 = 0x173FEu + (u32)m->ram[a0 & 0xFFFF] * 4u;
     hud_rom_rows(m, d7, a6, 0, 1);
 }
 
-/* $2096: d6+1 células de 3 words da tabela $20B6 (bytes em a6). */
+/* $2096: d6+1 cells of 3 words from table $20B6 (bytes in a6). */
 static void hud_bar_cells(GaMachine *m, u32 d7, u32 a6, int d6)
 {
     int i;
@@ -1803,7 +1799,7 @@ static void hud_bar_cells(GaMachine *m, u32 d7, u32 a6, int d6)
     }
 }
 
-/* $2068: d0 = nibble alto de +2 (+1 quando o nibble baixo é diferente de 0). */
+/* $2068: d0 = high nibble of +2 (+1 when the low nibble is not 0). */
 static u16 hud_life_index(GaMachine *m, u32 a0)
 {
     u16 d0 = m->ram[(a0 + 2) & 0xFFFF];
@@ -1821,14 +1817,14 @@ static void hud_life_p1(GaMachine *m, u32 a0)
     hud_bar_cells(m, 0x4C820003u, a6, 4);
 }
 
-/* $2022: barra de vida do P2 em $CCB0 (tabela $173E9, índice subtrai). */
+/* $2022: P2 life bar at $CCB0 (table $173E9, subtract index). */
 static void hud_life_p2(GaMachine *m, u32 a0)
 {
     u32 a6 = 0x173E9u - hud_life_index(m, a0);
     hud_bar_cells(m, 0x4CB00003u, a6, 4);
 }
 
-/* $20C2: "MAGIC" + número da fase ($C110 + $FE2C + 2, com prioridade). */
+/* $20C2: "MAGIC" + phase number ($C110 + $FE2C + 2, with priority). */
 static void hud_top(GaMachine *m)
 {
     u16 d6 = (u16)(ga_read16(m, 0xFFC110) | 0x8000);
@@ -1847,7 +1843,7 @@ static void hud_clear13(GaMachine *m, u32 d7)
         ga_vdp_data(m, 0);
 }
 
-/* $2388: créditos (streams $1713F/$17146) — só com $C105 bit5 ou bit2. */
+/* $2388: credits (streams $1713F/$17146) — only with $C105 bit5 or bit2. */
 static void hud_credits(GaMachine *m)
 {
     u8 d0;
@@ -1860,11 +1856,11 @@ static void hud_credits(GaMachine *m)
     d6 = (u16)(ga_read16(m, 0xFFC110) | 0x8000);
     ga_vdp_ctrl(m, 0x4C1E);
     ga_vdp_ctrl(m, 0x0003);
-    ga_vdp_data(m, (u16)(d6 + (d0 & 0x0F) + 1));      /* $23CE: dígito */
+    ga_vdp_data(m, (u16)(d6 + (d0 & 0x0F) + 1));      /* $23CE: digit */
     hud_emit_stream(m, 0x4C220003u, (d0 <= 1) ? 0x1713Fu : 0x17146u, d6);
 }
 
-/* $22BA: "CONTINUE?" (stream $17128) + dígito da contagem. */
+/* $22BA: "CONTINUE?" (stream $17128) + count digit. */
 static void hud_continue_count(GaMachine *m, u32 d7, u8 d0)
 {
     u16 d6 = (u16)(ga_read16(m, 0xFFC110) | 0x8000);
@@ -1893,8 +1889,8 @@ static void hud_player_blink(GaMachine *m, u32 a0, u32 d7)
         hud_clear13(m, d7);
 }
 
-/* $233A/$234A: "PRESS BUTTON" (streams $1714E/$17159) — esquerda/direita
- * invertem a linha; byte zero limpa a área. */
+/* $233A/$234A: "PRESS BUTTON" (streams $1714E/$17159) — left/right
+ * invert the line; byte zero clears the area. */
 static void hud_press_button(GaMachine *m, u32 a0, u32 d7, u8 d0)
 {
     u32 a6;
@@ -1908,7 +1904,7 @@ static void hud_press_button(GaMachine *m, u32 a0, u32 d7, u8 d0)
     hud_emit_stream(m, d7, a6, (u16)(ga_read16(m, 0xFFC110) | 0x8000));
 }
 
-/* $2260: créditos + contagem de continue/"GAME OVER" dos jogadores. */
+/* $2260: credits + player continue/"GAME OVER" count. */
 void ga_hud_2260(GaMachine *m)
 {
     hud_credits(m);
@@ -1955,7 +1951,7 @@ void ga_hud_setup(GaMachine *m)
     ga_hud_2260(m);
 }
 
-/* $1DFE: atualização por VBlank — só redesenha o que mudou. */
+/* $1DFE: VBlank update — only redraw what changed. */
 void ga_hud_vblank(GaMachine *m)
 {
     m->hud_updates++;
@@ -1975,7 +1971,7 @@ void ga_hud_vblank(GaMachine *m)
             m->ram[(a0 + 3) & 0xFFFF] = d0;
             hud_life_p1(m, a0);
         }
-        d0 = m->ram[a0 & 0xFFFF];                /* ícone */
+        d0 = m->ram[a0 & 0xFFFF];                /* icon */
         if (d0 != m->ram[(a0 + 1) & 0xFFFF]) {
             m->ram[(a0 + 1) & 0xFFFF] = d0;
             hud_blocks_1f48(m, 0x4CA00003u, a0);
@@ -2006,7 +2002,7 @@ void ga_hud_vblank(GaMachine *m)
 /* Jogador (tipo 8, $6BB6) — estados $68 (chegada) e $00 (input)       */
 /* ------------------------------------------------------------------ */
 
-/* $8628: a1 = ($E(a0), d0.w), com o deslocamento +$7C quando $44 bit0. */
+/* $8628: a1 = ($E(a0), d0.w), with offset +$7C when $44 bit0. */
 static u32 stage_anim_entry(GaMachine *m, u32 a0, u16 d0) {
     u32 a1 = ga_read32(m, a0 + 0x0E);
     if (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01)
@@ -2014,8 +2010,8 @@ static u32 stage_anim_entry(GaMachine *m, u32 a0, u16 d0) {
     return ga_read32(m, a1 + d0);
 }
 
-/* $85C4: avança o quadro da animação (a1 = entrada) e devolve d2 = $FF
- * quando o índice de quadro reiniciou. */
+/* $85C4: advances the animation frame (a1 = input) and returns d2 = $FF
+ * when the frame index restarted. */
 static int stage_anim_tick(GaMachine *m, u32 a0, u32 a1) {
     int d2 = 0;
 
@@ -2042,14 +2038,14 @@ static int stage_anim_tick(GaMachine *m, u32 a0, u32 a1) {
     return d2;
 }
 
-/* $85BE: avança o quadro da animação d0 e atualiza +$71/+$A. */
+/* $85BE: advances the animation frame d0 and updates +$71/+$A. */
 static void stage_anim_advance(GaMachine *m, u32 a0, u16 d0) {
     u32 a1 = stage_anim_entry(m, a0, d0);
     (void)stage_anim_tick(m, a0, a1);
 }
 
-/* $8608: como o $85BE, mas devolve d2 != 0 quando o ciclo terminou
- * (índice reiniciou) e liga o bit 1 de $2 no último quadro. */
+/* $8608: like $85BE, but returns d2 != 0 when the cycle ended
+ * (index restarted) and sets bit 1 of $2 on the last frame. */
 static int stage_anim_step(GaMachine *m, u32 a0, u16 d0) {
     u32 a1 = stage_anim_entry(m, a0, d0);
     u8 f;
@@ -2063,7 +2059,7 @@ static int stage_anim_step(GaMachine *m, u32 a0, u16 d0) {
     return 0xFF;                                      /* $8624 */
 }
 
-/* $863E: reinicia a animação no índice d0. */
+/* $863E: restarts the animation at index d0. */
 static void stage_anim_reset(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
     m->ram[(a0 + 0x14) & 0xFFFF] = 0;
@@ -2079,12 +2075,12 @@ static void stage_anim_reset(GaMachine *m, u32 a0, u16 d0) {
     ga_write32(m, a0 + 0x0A, a1);
 }
 
-/* $863E público: o $2950 do modo $1C reinicia a animação do jogador. */
+/* $863E public: the $2950 of mode $1C restarts the player animation. */
 void ga_object_anim_reset(GaMachine *m, u32 a0, u16 d0) {
     stage_anim_reset(m, a0, d0);
 }
 
-/* $8642: posiciona a animação no quadro atual ($14) e atualiza +$5/+$71/+$A. */
+/* $8642: positions the animation on the current frame ($14) and updates +$5/+$71/+$A. */
 static void stage_anim_set_frame(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
 
@@ -2117,10 +2113,10 @@ static void stage_obj_zero_vel(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x2C, 0);
 }
 
-/* $8348: ajuste de degrau — com o objeto parado no mesmo chão (+$52), sem
- * velocidade de profundidade/vertical e o chão sob o limite, tenta "descer" o
- * objeto d1 pixels e confere o chão de novo; depois o $83B8 corrige +$5A.
- * Se chamar o $BFD6, devolve em *pd4 o d4 novo (a ROM não o preserva). */
+/* $8348: step adjustment — with the object stopped on the same floor (+$52), without
+ * depth/vertical speed and the floor above the limit, try to "drop" the
+ * object d1 pixels and check the floor again; then $83B8 corrects +$5A.
+ * If calling $BFD6, returns in *pd4 the new d4 (ROM does not preserve it). */
 static void stage_obj_8348(GaMachine *m, u32 a0, u16 d7, u16 *pd4) {
     u16 d1;
     if (d7 != ga_read16(m, a0 + 0x52)) goto l_83b8;          /* $8348 cmp.w / bne */
@@ -2152,7 +2148,7 @@ l_83b8:
     ga_write16(m, a0 + 0x5A, (u16)((ga_read16(m, a0 + 0x5A) + d1) & 0x3FF));  /* $83CA/$83CE */
 }
 
-/* $83D6: guarda o chão novo (+$54/+$52/+$50) quando não é "sem chão". */
+/* $83D6: saves the new floor (+$54/+$52/+$50) when not "no floor". */
 static void stage_obj_83d6(GaMachine *m, u32 a0, u16 d7) {
     if (d7 == 0x8200 || d7 == 0x7E00) return;
     ga_write16(m, a0 + 0x54, d7);
@@ -2160,9 +2156,9 @@ static void stage_obj_83d6(GaMachine *m, u32 a0, u16 d7) {
     ga_write16(m, a0 + 0x50, d7);
 }
 
-/* $7BD8: nocaute (caiu no buraco, +$24 >= $8100) — invulnerável e "ferido",
- * ZERA a energia ($7BE4 clr.b $2(a2); o trainer pulava esta linha) e entra
- * no estado $40 (morte) com a animação $1B. a2 = $FE7C (P1) / $FE8C (P2). */
+/* $7BD8: knockout (fell in the hole, +$24 >= $8100) — invulnerable and "injured",
+ * ZERO energy ($7BE4 clr.b $2(a2); the trainer jumped this line) and enter
+ * state $40 (death) with animation $1B. a2 = $FE7C (P1) / $FE8C (P2). */
 static void stage_player_knockout(GaMachine *m, u32 a0) {
     u32 a2 = (a0 == 0xFFD080u) ? 0xFFFE8Cu : 0xFFFE7Cu;
     m->ram[(a0 + 2) & 0xFFFF] |= 0x08;                 /* $7BD8 bset #3,$2 */
@@ -2171,14 +2167,14 @@ static void stage_player_knockout(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x42, 0x401B);                  /* $7BE8 */
 }
 
-/* $72C4: se está no chão, zera as velocidades e atualiza +$50/$52/$54.
- * O original zera +$30/+$28 (profundidade) quando NÃO há penetração
- * (`bcs` pula) E o bloco amostrado não está abaixo de +$24 (`bmi` pula):
- * ou seja, !carry && d7 >= +$24. No chão plano d7 == +$24 == $8000 cai
- * na janela de penetração (carry=1) e a velocidade de profundidade
- * sobrevive — é isso que permite andar para cima/baixo.
- * ATENÇÃO: o `moveq #$f8,d3` do original é SINALIZADO (d3 = -8); passar
- * 0x00F8 somava +248 e amostrava o mapa 16 blocos abaixo (o "voar"). */
+/* $72C4: if on the floor, zero speeds and update +$50/$52/$54.
+ * The original zeros +$30/+$28 (depth) when there is NO penetration
+ * (`bcs` jumps) AND the sampled block is not below +$24 (`bmi` jumps):
+ * i.e., !carry && d7 >= +$24. On flat floor d7 == +$24 == $8000 falls
+ * in the penetration window (carry=1) and depth speed
+ * survives — that's what allows moving up/down.
+ * WARNING: the original `moveq #$f8,d3` is SIGN EXTENDED (d3 = -8); passing
+ * 0x00F8 added +248 and sampled the map 16 blocks below (the "fly"). */
 static void stage_player_ground(GaMachine *m, u32 a0) {
     int carry = 0;
     u16 d7 = ga_stage_bfd6(m, a0, 0, -8, NULL, NULL, &carry);
@@ -2203,15 +2199,15 @@ static void stage_player_ground(GaMachine *m, u32 a0) {
     }
 }
 
-/* $72EE: gravidade/queda (quando $3 bit5 = "no ar") e o pouso.
+/* $72EE: gravity/fall (when $3 bit5 = "in air") and landing.
  *
- * O pouso é o `bcs $7338` do $72EE, ou seja o CARRY do $BFD6 (d7 dentro da
- * janela de penetração [h, h+4)), NÃO o valor $8200. O port usava
- * `d7 != $8200` e o objeto nunca aterrissava no chão plano (d7 = $8000):
- * caía para sempre — era o "sai voando" ao ser atingido no ar. O $7338
- * usa o d4 que o $BFD6 (ou o $8348) deixou e o `add.w d4,$18` do original.
- * Os DOIS caminhos chamam $83D6 (histórico do chão) e $8348 — além do
- * $stage_player_ground. O `$7BD8` (nocaute quando +$24 >= $8100) também entra. */
+ * Landing is the `bcs $7338` of $72EE, i.e., the CARRY of $BFD6 (d7 inside the
+ * penetration window [h, h+4)), NOT the value $8200. The port used
+ * `d7 != $8200` and the object never landed on flat floor (d7 = $8000):
+ * it fell forever — that was the "fly out" when hit in air. The $7338
+ * uses the d4 that $BFD6 (or $8348) left and the `add.w d4,$18` of the original.
+ * Both paths call $83D6 (floor history) and $8348 — besides
+ * $stage_player_ground. The `$7BD8` (knockout when +$24 >= $8100) also enters. */
 static void stage_player_fall(GaMachine *m, u32 a0) {
     int carry = 0;
     u16 d7, d4 = 0;
@@ -2239,15 +2235,15 @@ static void stage_player_fall(GaMachine *m, u32 a0) {
     }
 }
 
-/* $6F08: detecção de toque duplo na direção (esq/dir) -> estado $08. */
-/* d0 volta MODIFICADO como no original: o chamador testa C/B ($6E18/$6E20)
- * com o d0 que sobra daqui — no $6F32 ele vira (d0 & $C) ^ d2. */
+/* $6F08: double touch detection in direction (left/right) -> state $08. */
+/* d0 returns MODIFIED as in original: the caller tests C/B ($6E18/$6E20)
+ * with the d0 remaining here — in $6F32 it becomes (d0 & $C) ^ d2. */
 static int stage_player_double_tap(GaMachine *m, u32 a0, u8 *pd0) {
     u8 d0 = *pd0;
     if (!(d0 & 0x0C)) {                          /* $6F08..$6F12 */
         u8 v = m->ram[(a0 + 0x4C) & 0xFFFF];
         m->ram[(a0 + 0x4C) & 0xFFFF] = (u8)(v - 1);   /* $6F14 subq.b */
-        if (v == 0)                              /* $6F18 bcc: empréstimo */
+        if (v == 0)                              /* $6F18 bcc: borrow */
             ga_write16(m, a0 + 0x4C, 0);         /* $6F1A clr.w */
         return 0;
     }
@@ -2270,7 +2266,7 @@ static int stage_player_double_tap(GaMachine *m, u32 a0, u8 *pd0) {
     }
 }
 
-/* $6D52: timer do flag $3 bit0 (usado ao sair de um estado). */
+/* $6D52: timer for the flag $3 bit0 (used when exiting a state). */
 static void stage_player_timer(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x01))
         return;
@@ -2279,18 +2275,18 @@ static void stage_player_timer(GaMachine *m, u32 a0) {
         m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x01;
 }
 
-/* $71E8/$726C: a sonda de parede soma a velocidade à posição — `swap d3 /
- * move.w $1E(a0),d3 / add.l $2C(a0),d3 / swap d3`: d3 = d3 + parte inteira
- * de (fração de X + vx). O port antigo usava só o deslocamento fixo. */
+/* $71E8/$726C: the wall probe adds velocity to position — `swap d3 /
+ * move.w $1E(a0),d3 / add.l $2C(a0),d3 / swap d3`: d3 = d3 + integer part
+ * of (fraction of X + vx). The old port used only the fixed offset. */
 static s16 stage_probe_d3(GaMachine *m, u32 a0, s16 d3) {
     u32 t = ((u32)(u16)d3 << 16) | ga_read16(m, a0 + 0x1E);
     t += ga_read32(m, a0 + 0x2C);
     return (s16)(t >> 16);
 }
 
-/* $71C4: corpo do movimento para a esquerda (d1 = velocidade alvo, d2/d3 =
- * sonda de parede dados pelo chamador; o $71B4 usa d2 = 0, d3 = -12 e o
- * recuo de dano $7D14 entra aqui com d3 = -$10). */
+/* $71C4: body of leftward movement (d1 = target velocity, d2/d3 =
+ * wall probe data provided by the caller; the $71B4 uses d2 = 0, d3 = -12 and
+ * the damage recoil $7D14 enters here with d3 = -$10). */
 static void stage_player_hbody_left(GaMachine *m, u32 a0, u32 d1, s16 d2,
                                     s16 d3) {
     {
@@ -2312,8 +2308,8 @@ static void stage_player_hbody_left(GaMachine *m, u32 a0, u32 d1, s16 d2,
         m->ram[(a0 + 0x44) & 0xFFFF] |= 0x20;     /* $722A bset #5,$44 */
         ga_write32(m, a0 + 0x2C, 0);              /* $7230 */
     } else {
-        /* Widescreen: a "parede" de tela do original ($B0 = 48 px da borda)
-         * recua com o xoff; com 0 é o valor do console. */
+        /* Widescreen: the original screen "wall" ($B0 = 48 px from the edge)
+         * recoils with the xoff; with 0 it is the console value. */
         u16 lo = (u16)(0x00B0 - (u16)ga_wide_xoff(m));
         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x10;        /* $71FC bclr #4 */
         if ((s16)ga_read16(m, a0 + 0x1C) > (s16)lo) {     /* $7202 cmpi / ble */
@@ -2327,8 +2323,8 @@ static void stage_player_hbody_left(GaMachine *m, u32 a0, u32 d1, s16 d2,
     stage_player_ground(m, a0);                   /* bra $72C4 */
 }
 
-/* $7248: corpo do movimento para a direita (o $7238 usa d2 = 0, d3 = 12; o
- * recuo de dano $7D0A entra com d3 = $10). */
+/* $7248: body of rightward movement (the $7238 uses d2 = 0, d3 = 12; the
+ * damage recoil $7D0A enters with d3 = $10). */
 static void stage_player_hbody_right(GaMachine *m, u32 a0, u32 d1, s16 d2,
                                      s16 d3) {
     {
@@ -2350,8 +2346,8 @@ static void stage_player_hbody_right(GaMachine *m, u32 a0, u32 d1, s16 d2,
         m->ram[(a0 + 0x44) & 0xFFFF] |= 0x10;     /* $72BA bset #4,$44 (o port usava o bit 5) */
         ga_write32(m, a0 + 0x2C, 0);              /* $72C0 */
     } else {
-        /* Widescreen: a "parede" direita do original ($190 = 48 px da borda)
-         * avança com o xoff; com 0 é o valor do console. */
+        /* Widescreen: the original right "wall" ($190 = 48 px from the edge)
+         * advances with the xoff; with 0 it is the console value. */
         u16 hi = (u16)(0x0190 + (u16)ga_wide_xoff(m));
         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x20;        /* $7284 bclr #5 */
         if ((s16)ga_read16(m, a0 + 0x1C) < (s16)hi) {     /* $728A cmpi / bge */
@@ -2359,9 +2355,9 @@ static void stage_player_hbody_right(GaMachine *m, u32 a0, u32 d1, s16 d2,
         } else {
             ga_write32(m, a0 + 0x1C, (u32)hi << 16);       /* $729C */
             m->ram[(a0 + 0x44) & 0xFFFF] |= 0x10;         /* $72A4 bset #4 */
-            /* $72AA: só PARA (zera vx) com a câmera presa ($C201 bit0); com
-             * a câmera livre a velocidade continua e a tela rola. (O port
-             * antigo zerava vx sempre e ainda zerava o $C204.) */
+            /* $72AA: only STOP (zero vx) with the camera locked ($C201 bit0); with
+             * the camera free the velocity continues and the screen scrolls. (The
+             * old port always zeroed vx and also zeroed the $C204.) */
             if (m->ram[0xC201] & 0x01)
                 ga_write32(m, a0 + 0x2C, 0);               /* $72B2 */
         }
@@ -2369,8 +2365,8 @@ static void stage_player_hbody_right(GaMachine *m, u32 a0, u32 d1, s16 d2,
     stage_player_ground(m, a0);                   /* bra $72C4 */
 }
 
-/* $71B4: acelera para a esquerda (d1 = -$18000). O $71BA (vira à esquerda)
- * recebe d1: a corrida (estado $08) entra com -$40000. */
+/* $71B4: accelerates leftward (d1 = -$18000). The $71BA (turn left)
+ * receives d1: the dash (state $08) enters with -$40000. */
 static void stage_player_left_d1(GaMachine *m, u32 a0, u32 d1) {
     m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;        /* $71BA bset #0,$44 */
     stage_player_hbody_left(m, a0, d1, 0, -12);  /* $71C0 moveq #$F4,d3 / $71C2 moveq #0,d2 */
@@ -2380,8 +2376,8 @@ static void stage_player_left(GaMachine *m, u32 a0) {
     stage_player_left_d1(m, a0, 0xFFFE8000u);
 }
 
-/* $7238: acelera para a direita (d1 = $18000); o $723E (vira à direita)
- * recebe d1: a corrida (estado $08) entra com $40000. */
+/* $7238: accelerates rightward (d1 = $18000); the $723E (turn right)
+ * receives d1: the dash (state $08) enters with $40000. */
 static void stage_player_right_d1(GaMachine *m, u32 a0, u32 d1) {
     m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;   /* $723E bclr #0,$44 */
     stage_player_hbody_right(m, a0, d1, 0, 12);  /* $7244 moveq #$C,d3 / $7246 moveq #0,d2 */
@@ -2391,14 +2387,14 @@ static void stage_player_right(GaMachine *m, u32 a0) {
     stage_player_right_d1(m, a0, 0x00018000u);
 }
 
-/* $7354: laço do chão — animação de andar/parar e o timer $48. */
+/* $7354: floor loop — walk/stop animation and the $48 timer. */
 static void stage_player_walk_anim(GaMachine *m, u32 a0, u32 a6) {
     u16 d0 = 0;
     stage_player_fall(m, a0);
-    /* $7356/$7358: lê a tabela de animação em +$60; só vale montado. */
+    /* $7356/$7358: reads the animation table at +$60; only valid when assembled. */
     d0 = stage_anim_index(m, a0, 0);             /* $8846 */
     if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x04)) {
-        d0 = 0;                                  /* $7364: não montado */
+        d0 = 0;                                  /* $7364: not assembled */
         if (m->ram[(a0 + 0x44) & 0xFFFF] & 0x02)
             d0 = 4;
     }
@@ -2407,10 +2403,10 @@ static void stage_player_walk_anim(GaMachine *m, u32 a0, u32 a6) {
         if (d1 != 0) {                           /* $737A: andando */
             m->ram[(a0 + 0x48) & 0xFFFF] = 0x28;
             stage_anim_advance(m, a0, d0);       /* $7380 bra $85BE -> rts */
-            /* O `+$16 = 1` ($73C4) NÃO pertence a este caminho: no original o
-             * `bra.w $85BE` retorna pelo rts do $85BE e o contador de ticks
-             * ($16) segue o atraso do quadro da animação (entry[3]). Forçá-lo
-             * aqui fazia a animação de andar avançar 1 quadro POR QUADRO. */
+            /* The `+$16 = 1` ($73C4) does NOT belong to this path: in the original the
+             * `bra.w $85BE` returns via the rts of $85BE and the tick counter
+             * ($16) follows the animation frame delay (entry[3]). Forcing it
+             * here would make the walk animation advance 1 frame PER FRAME. */
             return;
         }
     }
@@ -2439,19 +2435,19 @@ static void stage_player_walk_anim(GaMachine *m, u32 a0, u32 a6) {
     m->ram[(a0 + 0x16) & 0xFFFF] = 1;
 }
 
-/* $6E92: gravidade no chão (aplica $34 em +$18/+$24 e para no bloco). */
+/* $6E92: gravity on the floor (applies $34 to +$18/+$24 and stops at the block). */
 static void stage_player_gravity(GaMachine *m, u32 a0) {
     u32 d0 = ga_read32(m, a0 + 0x2C);
     if (d0 == 0)
         return;
     {
-        /* $6E9C: d3 = -12 ($F4) se vx < 0, senão +12; o bit do $44 é 5
-         * (esquerda) ou 4 (direita) — os dois estavam trocados. */
+        /* $6E9C: d3 = -12 ($F4) if vx < 0, otherwise +12; the bit of $44 is 5
+         * (left) or 4 (right) — both were swapped. */
         s16 b = (s16)((d0 & 0x80000000u) ? -12 : 12);
         u16 d1 = (u16)((d0 & 0x80000000u) ? 0x0005 : 0x0004);
-        /* $6EAC..$6EB6: swap d3 / move.w $1E,d3 / add.l $2C,d3 / swap d3 — o
-         * X sondado é a parte inteira de (±12:fração de X) + vx, ou seja, onde
-         * o jogador vai estar no próximo quadro (não só ±12). */
+        /* $6EAC..$6EB6: swap d3 / move.w $1E,d3 / add.l $2C,d3 / swap d3 — the
+         * X probed is the integer part of (±12: fraction of X) + vx, that is, where
+         * the player will be in the next frame (not just ±12). */
         u32 t = (((u32)(u16)b) << 16) | ga_read16(m, a0 + 0x1E);
         s16 d3 = (s16)((t + d0) >> 16);
         if (ga_stage_bfbc(m, a0, 0, d3)) {         /* $6EB8 bsr $BFBC / bcc */
@@ -2461,9 +2457,9 @@ static void stage_player_gravity(GaMachine *m, u32 a0) {
         }
     }
     {
-        /* $6ECE/$6ED4: bit7 do byte baixo de v2c LIGADO -> soma +$8000;
-         * DESLIGADO -> neg.l d1 (soma -$8000). O port somava +$8000 nos dois
-         * casos e ACELERAVA a velocidade positiva ao soltar o botão. */
+        /* $6ECE/$6ED4: bit7 of the low byte of v2c ON -> adds +$8000;
+         * OFF -> neg.l d1 (adds -$8000). The port added +$8000 in both
+         * cases and ACCELERATED positive velocity upon releasing the button. */
         u32 d1 = (m->ram[(a0 + 0x2C) & 0xFFFF] & 0x80)
                      ? 0x00008000u : 0xFFFF8000u;
         ga_write32(m, a0 + 0x2C, ga_read32(m, a0 + 0x2C) + d1);
@@ -2471,11 +2467,11 @@ static void stage_player_gravity(GaMachine *m, u32 a0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Jogador (tipo 8): caixas de golpe, ataques e reações                */
+/* Player (type 8): hitboxes, attacks, and reactions                */
 /* ------------------------------------------------------------------ */
 
-/* $BE90: constrói uma caixa de 8 bytes em a5 a partir da tabela $399AC
- * (d0 = índice*8). O objeto a0 dá o centro (x em +$1C, y em +$18). */
+/* $BE90: builds an 8-byte box in a5 from the table $399AC
+ * (d0 = index*8). The object a0 gives the center (x at +$1C, y at +$18). */
 static void stage_box_build(GaMachine *m, u32 a5, u32 a0, u16 d0) {
     u32 a4;
     s16 v;
@@ -2496,12 +2492,12 @@ static void stage_box_build(GaMachine *m, u32 a5, u32 a0, u16 d0) {
     ga_write16(m, a5 + 4, (u16)v);               /* $BEB8 */
 }
 
-/* $BE78: caixa de ataque em a0-$178 (só o índice a0[+$4], com d0 = índice). */
+/* $BE78: attack box in a0-$178 (only the index a0[+$4], with d0 = index). */
 static void stage_boxes_178(GaMachine *m, u32 a0, u16 d0) {
     stage_box_build(m, a0 - 0x178, a0, (u16)(d0 << 3));
 }
 
-/* $BE7E: caixas em a0-$180 a partir dos índices a0[+$4] e a0[+$5]. */
+/* $BE7E: boxes in a0-$180 from the indices a0[+$4] and a0[+$5]. */
 static void stage_boxes_180(GaMachine *m, u32 a0) {
     stage_box_build(m, a0 - 0x180, a0,
                     (u16)((u16)m->ram[(a0 + 4) & 0xFFFF] << 3));
@@ -2509,8 +2505,8 @@ static void stage_boxes_180(GaMachine *m, u32 a0) {
                     (u16)((u16)m->ram[(a0 + 5) & 0xFFFF] << 3));
 }
 
-/* Teste de sobreposição de uma caixa do atacante (a0-$178) contra as caixas
- * do defensor (a3-$180, via tabela a3[+$6C] + a3[+$4]*8) — corpo de $BB3E. */
+/* Overlap test of an attacker box (a0-$178) against the defender boxes
+ * (a3-$180, via table a3[+$6C] + a3[+$4]*8) — body of $BB3E. */
 static int stage_box_overlap(GaMachine *m, u32 a0, u32 a3) {
     u32 a2 = a0 - 0x178;
     u32 a1 = ga_read32(m, a3 + 0x6C) + (u32)m->ram[(a3 + 4) & 0xFFFF] * 8u;
@@ -2526,8 +2522,8 @@ static int stage_box_overlap(GaMachine *m, u32 a0, u32 a3) {
     return 1;
 }
 
-/* $BB3E: procura um inimigo atingido em $D100..$D4FF (6 slots). Devolve 1 e
- * preenche a0[+$38] e d7 = |dx| + 0 (o chamador soma 4), ou 0 sem acerto. */
+/* $BB3E: looks for a hit enemy in $D100..$D4FF (6 slots). Returns 1 and
+ * fills a0[+$38] and d7 = |dx| + 0 (the caller adds 4), or 0 on miss. */
 static int stage_hit_enemies(GaMachine *m, u32 a0, u16 d0, s16 *pd7) {
     u32 a3 = 0xFFD100u;
     int i;
@@ -2555,7 +2551,7 @@ static int stage_hit_enemies(GaMachine *m, u32 a0, u16 d0, s16 *pd7) {
     return 0;
 }
 
-/* $BBF8: caixa do atacante a0 (índice d0) contra o defensor a3-$180. */
+/* $BBF8: attacker box a0 (index d0) against defender a3-$180. */
 static int stage_hit_vs_box(GaMachine *m, u32 a0, u32 a3, u16 d0) {
     s16 dx = (s16)(ga_read16(m, a3 + 0x20) - ga_read16(m, a0 + 0x20));
     u32 a2, a1;
@@ -2595,8 +2591,8 @@ static int stage_hit_players(GaMachine *m, u32 a0, u16 d0, s16 *pd7) {
     return 1;
 }
 
-/* $70C2: resolve o ataque com o índice de caixa d0. Devolve 1 (carry) com
- * d7 ajustado (+4 no caso de inimigo), ou 0. */
+/* $70C2: resolves the attack with the box index d0. Returns 1 (carry) with
+ * d7 adjusted (+4 in case of enemy), or 0. */
 static int stage_attack_resolve(GaMachine *m, u32 a0, u16 d0, s16 *pd7) {
     if (stage_hit_enemies(m, a0, d0, pd7)) {
         *pd7 = (s16)(*pd7 + 4);                  /* $70E8 */
@@ -2607,15 +2603,15 @@ static int stage_attack_resolve(GaMachine *m, u32 a0, u16 d0, s16 *pd7) {
     return 0;
 }
 
-/* $7098: ataque B MONTADO. Avisa a montaria (+$49 bit2) e entra no estado
- * $60 (montaria $4F) ou $64 (montarias $4D/$4E). O dano em si vem do
- * ataque da própria montaria (o estado $60/$64 só dispara e espera).
- * O +$43 do estado carrega o sub-código ($13/$14) como no cavaleiro $46. */
+/* $7098: B ATTACK MOUNTED. Notifies the mount (+$49 bit2) and enters state
+ * $60 (mount $4F) or $64 (mounts $4D/$4E). The damage itself comes from
+ * the mount's own attack (state $60/$64 only fires and waits).
+ * The +$43 of the state loads the sub-code ($13/$14) as in knight $46. */
 static void stage_player_mounted_attack(GaMachine *m, u32 a0) {
     u32 a3 = ga_read32(m, a0 + 0x3C);            /* $7098: parceiro/montaria */
     u16 d0;
 
-    if (m->ram[(a3 + 0x49) & 0xFFFF] & 0x04)     /* $709E: já atacando */
+    if (m->ram[(a3 + 0x49) & 0xFFFF] & 0x04)     /* $709E: already attacking */
         return;
     d0 = 0x6013;                                 /* $70A6: montaria $4F */
     if (m->ram[(a3 + 0x5C) & 0xFFFF] != 7)       /* $70AA: $4D/$4E (5C=8/9) */
@@ -2624,8 +2620,8 @@ static void stage_player_mounted_attack(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x42, d0);                /* $70BC */
 }
 
-/* $6F6E: ataque B. Testa o alvo e escolhe o estado de golpe conforme o
- * estado/ação do inimigo (a3[+$43]) e a distância (d7). */
+/* $6F6E: B ATTACK. Tests the target and chooses the hit state according to
+ * the enemy's state/action (a3[+$43]) and the distance (d7). */
 static void stage_player_attack_b(GaMachine *m, u32 a0, u32 a2) {
     u16 d0;
     s16 d7 = 0;
@@ -2747,11 +2743,11 @@ static void stage_player_attack_c(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x42, 0x0402);
 }
 
-/* $6CC4: subtrai d7 da vida (a2[+2]) e entra no estado de reação d1. */
+/* $6CC4: subtracts d7 from life (a2[+2]) and enters reaction state d1. */
 static void stage_player_damage(GaMachine *m, u32 a0, u32 a2, u16 d1, u8 d7) {
     u8 life = m->ram[(a2 + 2) & 0xFFFF];
-    /* $6CC4 sub.b d7,$2(a2) / bcc / clr.b: d7 é o dano tal como veio (o port
-     * antigo trocava 0 por 2, o que não existe na ROM) */
+    /* $6CC4 sub.b d7,$2(a2) / bcc / clr.b: d7 is the damage as it came (the port
+     * old swapped 0 for 2, which doesn't exist in the ROM) */
     if (life < d7) life = 0; else life = (u8)(life - d7);
     m->ram[(a2 + 2) & 0xFFFF] = life;            /* $6CC4 */
     m->ram[(a0 + 3) & 0xFFFF] |= 0x01;
@@ -2759,12 +2755,12 @@ static void stage_player_damage(GaMachine *m, u32 a0, u32 a2, u16 d1, u8 d7) {
     m->ram[(a0 + 0x14) & 0xFFFF] = 0;
 }
 
-/* $6C90/$6CB6/$6CBA/$6CBE: solta o agarrão (+$3 bit2) e força a ação $4C1A;
- * o som ($34C8) e o $8834 (zera +$34/+$28/+$30/+$2C) rodam para QUALQUER
- * dano — o port só os rodava quando d1 == $4C1A, e o +$30 da caminhada
- * sobrevivia à queda (o jogador deslizava para o fundo da tela ao levar o
- * golpe andando). O dano real vem do +$1 do atacante (a5 = +$38), não do
- * valor do som. */
+/* $6C90/$6CB6/$6CBA/$6CBE: releases the grab (+$3 bit2) and forces action $4C1A;
+ * the sound ($34C8) and the $8834 (zeros +$34/+$28/+$30/+$2C) run for ANY
+ * damage — the port only ran them when d1 == $4C1A, and the +$30 of the walk
+ * survived the fall (the player slid to the bottom of the screen on taking
+ * the hit while walking). The real damage comes from the +$1 of the attacker (a5 = +$38), not from
+ * the sound value. */
 static void stage_player_damage_full(GaMachine *m, u32 a0, u32 a2, u16 d1,
                                      u8 d7) {
     u32 a5 = ga_read32(m, a0 + 0x38);
@@ -2785,16 +2781,16 @@ static void stage_player_damage_full(GaMachine *m, u32 a0, u32 a2, u16 d1,
 }
 
 /* ================================================================== */
-/* Magia do jogador (botão A) — $79E6, tipo $0A ($8EB6), finalizadores  */
+/* Player magic (button A) — $79E6, type $0A ($8EB6), finishers  */
 /* $96D0/$9776/$99B2/$938A/$9BE6/$9E10 e o restauro comum $8B7A.        */
 /*                                                                     */
 /* O $6D1C arma o estado $3C e liga as travas $C104 bit3 e $C1C1 bit0   */
-/* (o $D86 e o $B39A param de rodar). Quem devolve as travas é o objeto */
-/* finalizador, que roda em $D500; sem ele o jogo ficava congelado na   */
-/* pose de magia para sempre. Os efeitos por personagem que dependem de */
-/* handlers ainda não portados ($10/$11/$19/$1A/$1B/$21/$22) continuam  */
-/* registrados em `stage_player_states_vistos` (bit 11) e são limpos    */
-/* pelo $B41C do próprio finalizador.                                   */
+/* (the $D86 and the $B39A stop running). Who returns the locks is the object */
+/* finisher, which runs in $D500; without it the game would freeze in   */
+/* magic pose forever. The per-character effects that depend on */
+/* handlers still not ported ($10/$11/$19/$1A/$1B/$21/$22) continue  */
+/* registered in `stage_player_states_vistos` (bit 11) and are cleared    */
+/* by the $B41C of the finalizer itself.                                   */
 /* ================================================================== */
 
 static u16 magic_rom16(GaMachine *m, u32 off) {
@@ -2806,7 +2802,7 @@ static u32 magic_rom32(GaMachine *m, u32 off) {
            ((u32)m->rom[off + 2] << 8) | (u32)m->rom[off + 3];
 }
 
-/* $8820: primeiro objeto livre de $D580 (52 slots). */
+/* $8820: first free object from $D580 (52 slots). */
 static u32 magic_free_580(GaMachine *m) {
     u32 a5 = 0xFFD580u;
     int d7;
@@ -2818,20 +2814,20 @@ static u32 magic_free_580(GaMachine *m) {
     return a5;
 }
 
-/* $8820 público: usado pelo modo $1C (tela de "STAGE CLEAR") para criar o
- * objeto tipo $1C e as sombras $1D dos jogadores. */
+/* $8820 public: used by mode $1C ("STAGE CLEAR" screen) to create the
+ * object type $1C and the $1D shadows of the players. */
 u32 ga_object_alloc_580(GaMachine *m) {
     return magic_free_580(m);
 }
 
-/* $2E60: decodifica o Nemesis da ROM e escreve na VRAM (o comando já foi
- * emitido pelo chamador). */
+/* $2E60: decodes the Nemesis from the ROM and writes to VRAM (the command has already
+ * been issued by the caller). */
 static void magic_nemesis_to_vdp(GaMachine *m, u32 src) {
     static u8 buf[0x4000];
     ga_nemesis_to_vdp(m, src, buf, sizeof buf);
 }
 
-/* $8C7A: reação dos inimigos (finalizador do P1) ou dos jogadores (P2). */
+/* $8C7A: reaction of enemies (finalizer of P1) or of players (P2). */
 static void magic_stun(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 1) & 0xFFFF] == 0) {            /* $8C7A */
         int i;
@@ -2862,7 +2858,7 @@ static void magic_stun(GaMachine *m, u32 a0) {
     }
 }
 
-/* $8C46: pisca os objetos (2 do P2 ou 6 dos inimigos) a cada 2 quadros. */
+/* $8C46: flashes objects (2 from P2 or 6 from enemies) every 2 frames. */
 static void magic_flicker(GaMachine *m, u32 a0) {
     u32 a6;
     int d0, i;
@@ -2884,7 +2880,7 @@ static void magic_flicker(GaMachine *m, u32 a0) {
     }
 }
 
-/* $8CF4/$8CFC: animação da CRAM de fundo ($C2A6 anda de $30 em $30). */
+/* $8CF4/$8CFC: animation of the CRAM background ($C2A6 moves by $30 in $30). */
 static void magic_cram_anim(GaMachine *m, int alt) {
     u32 a6 = alt ? 0x38958u : 0x386FAu;              /* $8CF4/$8CFC */
     m->ram[0xC2A7]--;                                /* $8D02 */
@@ -2901,8 +2897,8 @@ static void magic_cram_anim(GaMachine *m, int alt) {
         m->ram[0xC2A6] = 0;
 }
 
-/* $8E28: casa os scrolls com a posição do objeto (centro $E8/$180). Usado
- * pelos projéteis de magia $14..$1B (ainda não portados). */
+/* $8E28: aligns the scrolls with the object position (center $E8/$180). Used
+ * by magic projectiles $14..$1B (still not carried). */
 static void magic_scroll_sync(GaMachine *m, u32 a0) __attribute__((unused));
 static void magic_scroll_sync(GaMachine *m, u32 a0) {
     ga_write16(m, 0xFFC218,
@@ -2943,8 +2939,8 @@ static void magic_finale_restore(GaMachine *m, u32 a0) {
     ga_hud_setup(m);                                 /* $8C0E jmp $1ECE */
 }
 
-/* $2C08: preenche um bloco de VRAM com zeros (d6+1 words x d5+1 linhas).
- * Usado pela arte dos projéteis de magia (ainda não portados). */
+/* $2C08: fills a VRAM block with zeros (d6+1 words x d5+1 lines).
+ * Used by magic projectile art (still not carried). */
 static void magic_vram_fill_rows(GaMachine *m, u32 cmd, u16 words, u16 rows) {
     u16 r, c;
     for (r = 0; r <= rows; r++) {
@@ -2956,14 +2952,14 @@ static void magic_vram_fill_rows(GaMachine *m, u32 cmd, u16 words, u16 rows) {
     }
 }
 
-/* $94EA: anima a arte de fundo (script em a6; d7 = comando de VRAM). Os
- * tamanhos do quadro atual (d5 = linhas-1, d6 = words-1) saem vivos para o
- * chamador — o $9906 do tipo $15/$16 usa os MESMOS para o $2C08 de limpeza. */
+/* $94EA: animates the background art (script in a6; d7 = VRAM command). The
+ * current frame sizes (d5 = lines-1, d6 = words-1) come out alive to the
+ * caller — the $9906 of type $15/$16 uses the SAME ones for the $2C08 cleanup. */
 static void magic_art_anim(GaMachine *m, u32 a0, u32 a6, u32 d7, u8 *pd5,
                            u8 *pd6) {
     u8 c = (u8)(m->ram[(a0 + 0x16) & 0xFFFF] - 1);
     m->ram[(a0 + 0x16) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $94EE */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $94EE */
         return;
     m->ram[(a0 + 0x16) & 0xFFFF] = m->ram[(a0 + 0x15) & 0xFFFF];
     {
@@ -2984,11 +2980,11 @@ static void magic_art_anim(GaMachine *m, u32 a0, u32 a6, u32 d7, u8 *pd5,
     }
 }
 
-/* $97F0: solta um sprite da tabela (6 bytes: tipo, espera, Y, X). */
+/* $97F0: releases a sprite from the table (6 bytes: type, wait, Y, X). */
 static void magic_spawn_sprites(GaMachine *m, u32 a0, u32 table, u8 d1, u8 d2) {
     u8 c = (u8)(m->ram[(a0 + 0x63) & 0xFFFF] - 1);
     m->ram[(a0 + 0x63) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $97F4 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $97F4 */
         return;
     m->ram[(a0 + 0x63) & 0xFFFF] = d2;
     {
@@ -3006,11 +3002,11 @@ static void magic_spawn_sprites(GaMachine *m, u32 a0, u32 table, u8 d1, u8 d2) {
     }
 }
 
-/* $96B6 + $917A: a cada 3 quadros espelha o eixo e empurra o mundo. */
+/* $96B6 + $917A: every 3 frames mirrors the axis and pushes the world. */
 static void magic_flip_shift(GaMachine *m, u32 a0) {
     u8 c = (u8)(m->ram[(a0 + 0x70) & 0xFFFF] - 1);
     m->ram[(a0 + 0x70) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $96BA */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $96BA */
         return;
     m->ram[(a0 + 0x70) & 0xFFFF] = 3;
     {
@@ -3029,11 +3025,11 @@ static void magic_flip_shift(GaMachine *m, u32 a0) {
     }
 }
 
-/* $947C: solta dois objetos tipo $10 em volta do objeto. */
+/* $947C: releases two objects of type $10 around the object. */
 static void magic_spawn_type10(GaMachine *m, u32 a0) {
     u8 c = (u8)(m->ram[(a0 + 0x70) & 0xFFFF] - 1);
     m->ram[(a0 + 0x70) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $9480 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $9480 */
         return;
     m->ram[(a0 + 0x70) & 0xFFFF] = 5;
     {
@@ -3060,8 +3056,8 @@ static void magic_spawn_type10(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9720: init da magia do Ax (arte $32C8E na VRAM $27C0 — o comando
- * $67C00000 tem CD=01 e A13-0 = $27C0). */
+/* $9720: init of Ax magic (art $32C8E in VRAM $27C0 — the command
+ * $67C00000 has CD=01 and A13-0 = $27C0). */
 static void magic_ax_init(GaMachine *m, u32 a0) {
     m->ram[(a0 + 2) & 0xFFFF] |= 0x80;               /* $9722 */
     m->ram[(a0 + 0x61) & 0xFFFF] = 0;
@@ -3083,13 +3079,13 @@ static void magic_ax_init(GaMachine *m, u32 a0) {
 
 static void magic_effect1A_init(GaMachine *m, u32 a0);   /* $9AAA */
 
-/* $9A64: init da magia do Gilius (arte $372AC na VRAM $2760) e, por
- * FALL-THROUGH, o init do $9AAA ($9AA8 `movea.l (a7)+,a0` cai direto no
- * $9AAA): o finalizador também ganha +$50/+$54/+$58/+$5C calculados da
- * posição do jogador. Sem esse fall-through o $9B26 desenhava a cortina com
- * comando $00000000 e escrevia a tabela $36E9A por cima da VRAM $0000 —
- * o plano A limpo (células $0000) passava a exibir o lixo como listras
- * horizontais na tela toda. */
+/* $9A64: init of Gilius magic (art $372AC in VRAM $2760) and, by
+ * FALL-THROUGH, the init of $9AAA ($9AA8 `movea.l (a7)+,a0` falls directly into
+ * $9AAA): the finalizer also gains +$50/+$54/+$58/+$5C calculated from the
+ * player position. Without this fall-through the $9B26 would draw the curtain with
+ * command $00000000 and write the table $36E9A over the VRAM $0000 —
+ * the clean A plane (cells $0000) would start displaying garbage as horizontal
+ * stripes across the entire screen. */
 static void magic_gilius_init(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x68, ga_read16(m, 0xFFC21C));
     ga_write16(m, 0xFFC218, 0x0080);                 /* $9A6A */
@@ -3106,7 +3102,7 @@ static void magic_gilius_init(GaMachine *m, u32 a0) {
     magic_effect1A_init(m, a0);                      /* $9AA8 fall-through */
 }
 
-/* $99F0: solta 8 projéteis tipo $19 em volta do jogador (callback do $9B26). */
+/* $99F0: releases 8 projectiles of type $19 around the player (callback of $9B26). */
 static void magic_gilius_spawn19(GaMachine *m, u32 a0) {
     int i;
     u32 a1 = ga_read32(m, a0 + 0x38);
@@ -3123,7 +3119,7 @@ static void magic_gilius_spawn19(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9C40: mira os inimigos próximos (tipo $1A) e completa com tipo $1B. */
+/* $9C40: targets nearby enemies (like $1A) and completes with type $1B. */
 static void magic_gilius_spawn1A1B(GaMachine *m, u32 a0) {
     int d0 = 3, d1 = 8;
     u32 a1 = 0xFFD100u;
@@ -3149,9 +3145,9 @@ static void magic_gilius_spawn1A1B(GaMachine *m, u32 a0) {
                 m->ram[a5 & 0xFFFF] = 0x1A;
                 ga_write16(m, a0 + 0x18, y);         /* o original escreve em a0 */
                 ga_write16(m, a0 + 0x1C, x);
-                /* $9FB6/$9CB0 `dbra d0,$9C76`: o spawn do $1A TAMBÉM gasta
-                 * uma das 4 vagas (d0) — sem isso o port soltava um $1A por
-                 * inimigo em cena + 4 $1B (o original limita o total a 4). */
+                /* $9FB6/$9CB0 `dbra d0,$9C76`: the spawn of $1A ALSO consumes
+                 * one of the 4 slots (d0) — without this the port would release a $1A per
+                 * enemy on screen + 4 $1B (the original limits the total to 4). */
                 if (--d0 < 0)
                     return;
             }
@@ -3161,8 +3157,8 @@ static void magic_gilius_spawn1A1B(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9DE4: callback do tipo $1B — quando a primeira fase termina, reconfigura
- * o próprio objeto para a segunda (arte $371EA) e publica o 1º quadro. */
+/* $9DE4: callback for type $1B — when the first phase ends, reconfigures
+ * the object itself for the second (art $371EA) and publishes the 1st frame. */
 static void magic_effect1B_phase2(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x08, 0x013B);
     ga_write8(m, a0 + 0x17, 0xC0);
@@ -3173,9 +3169,9 @@ static void magic_effect1B_phase2(GaMachine *m, u32 a0) {
     (void)anim_script_body(m, a0, 0x371EAu);         /* $9E0C bra $B472 */
 }
 
-/* $9B26: sobe a arte do fundo linha a linha; ao chegar no alvo d1 chama o
- * callback (a1 do original) — cb 0 = $99F0 (spawn19), cb 1 = $9C40
- * (spawn1A1B), cb 2 = $9694 (rts, tipo $1A) e cb 3 = $9DE4 (tipo $1B). */
+/* $9B26: draws the background art line by line; when reaching target d1 it calls the
+ * callback (a1 from original) — cb 0 = $99F0 (spawn19), cb 1 = $9C40
+ * (spawn1A1B), cb 2 = $9694 (rts, type $1A) and cb 3 = $9DE4 (type $1B). */
 static void magic_gilius_anim(GaMachine *m, u32 a0, u8 d1, int cb) {
     u32 a6 = 0x36E9Au + ga_read16(m, a0 + 0x54);
     u32 d7 = ga_read32(m, a0 + 0x50);
@@ -3197,11 +3193,11 @@ static void magic_gilius_anim(GaMachine *m, u32 a0, u8 d1, int cb) {
     ga_row_copy_words(m, d7, m->rom + a6, 4, (u32)d5 + 1);  /* $9B5E */
 }
 
-/* $9B64: segundo desenho do fundo (alterna as tabelas $36E9A/$36FCA). */
+/* $9B64: second background drawing (alternates tables $36E9A/$36FCA). */
 static void magic_gilius_anim_alt(GaMachine *m, u32 a0) {
     u8 c = (u8)(m->ram[(a0 + 0x56) & 0xFFFF] - 1);
     m->ram[(a0 + 0x56) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $9B68 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $9B68 */
         return;
     m->ram[(a0 + 0x56) & 0xFFFF] = 2;
     {
@@ -3219,12 +3215,12 @@ static void magic_gilius_anim_alt(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9BB2: desenho do fundo da 2ª fase do tipo $1B — só a linha principal
- * (até $25 - $58), sem o bloco extra do $9B64. */
+/* $9BB2: background drawing for the 2nd phase of type $1B — only the main line
+ * (up to $25 - $58), without the extra block from $9B64. */
 static void magic_gilius_anim_alt25(GaMachine *m, u32 a0) {
     u8 c = (u8)(m->ram[(a0 + 0x56) & 0xFFFF] - 1);
     m->ram[(a0 + 0x56) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $9BB6 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $9BB6 */
         return;
     m->ram[(a0 + 0x56) & 0xFFFF] = 2;
     {
@@ -3238,11 +3234,11 @@ static void magic_gilius_anim_alt25(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9E92: animação de 3 quadros da CRAM (tabela $3878A). */
+/* $9E92: 3-frame animation of the CRAM (table $3878A). */
 static void magic_tyris_cram(GaMachine *m, u32 a0) {
     u8 c = (u8)(m->ram[(a0 + 0x15) & 0xFFFF] - 1);
     m->ram[(a0 + 0x15) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $9E96 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $9E96 */
         return;
     m->ram[(a0 + 0x15) & 0xFFFF] = 4;
     {
@@ -3258,7 +3254,7 @@ static void magic_tyris_cram(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9EC2: solta uma onda de projéteis tipo $21 em volta do jogador. */
+/* $9EC2: releases a wave of type $21 projectiles around the player. */
 static void magic_tyris_spawn(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x40) & 0xFFFF] == 0)           /* $9EC2 */
         return;
@@ -3349,7 +3345,7 @@ static void magic_gilius_finale(GaMachine *m, u32 a0, int level) {
     magic_gilius_anim_alt(m, a0);                    /* $99DC/$9C18 */
 }
 
-/* $938A: finalizador do Gilius 2-3 (varre a tela com $94EA/$947C). */
+/* $938A: finalizer for Gilius 2-3 (scans the screen with $94EA/$947C). */
 static void magic_gilius_sweep(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $938A */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -3400,13 +3396,13 @@ static void magic_gilius_sweep(GaMachine *m, u32 a0) {
     magic_flicker(m, a0);                            /* $9422 */
 }
 
-/* $9F30: segunda onda da magia da Tyris. Quando 9 ondas tipo $21 fecham o
- * ciclo (+$45 do finalizador == 9), liga o bit6 de $D502 — as ondas paradas
- * no estado $08 ($9FCC) passam ao $0C e morrem quando a magia termina — e
- * solta até 4 objetos tipo $22: nas 4 âncoras da tabela $9FBC (postos no
- * chão pelo $84A8, d3 = $168) e/ou sobre os inimigos em cena (Y $40..$180,
- * X $80..$1E0). Sem esta chamada o bit6 nunca liga e as ondas do fogo ficam
- * presas no estado $08 para sempre (o $8B7A não as mata). */
+/* $9F30: second wave of Tyris's magic. When 9 waves of type $21 close the
+ * cycle (+$45 from finalizer == 9), sets bit6 of $D502 — the stopped waves
+ * in state $08 ($9FCC) move to $0C and die when the magic ends — and
+ * releases up to 4 objects of type $22: at the 4 anchors of table $9FBC (placed on
+ * the ground by $84A8, d3 = $168) and/or above enemies on screen (Y $40..$180,
+ * X $80..$1E0). Without this call bit6 never sets and the fire waves stay
+ * stuck in state $08 forever (the $8B7A doesn't kill them). */
 static void magic_tyris_wave2(GaMachine *m, u32 a0) {
     u8 old = m->ram[(a0 + 2) & 0xFFFF];
     int d0 = 3, d1 = 6;
@@ -3422,7 +3418,7 @@ static void magic_tyris_wave2(GaMachine *m, u32 a0) {
             u16 d0v = magic_rom16(m, a2);            /* $9F88 move.w (a2)+,d0 */
             u16 d2v = magic_rom16(m, a2 + 2);        /* $9F8A move.w (a2)+,d2 */
             a2 += 4;
-            ga_write32(m, a5 + 0x38, a5);            /* $9F80 pai = ele mesmo */
+            ga_write32(m, a5 + 0x38, a5);            /* $9F80 parent = itself */
             m->ram[a5 & 0xFFFF] = 0x22;              /* $9F84 */
             ga_stage_ground_snap(m, a5, d0v, d2v, 0x0168);  /* $9F90 bsr $84A8 */
             if (--d0 < 0)                            /* $9F98 dbra d0,$9F76 */
@@ -3452,7 +3448,7 @@ static void enemy_ca0a(GaMachine *m, u32 a0);
 
 static void magic_8e60(GaMachine *m);
 
-/* $B90E: só a metade Y da órbita (+$18 = seno(ang+$400) * +$62 >> 8 + +$66). */
+/* $B90E: only the Y half of the orbit (+$18 = sin(ang+$400) * +$62 >> 8 + +$66). */
 static void ga_object_orbit_y(GaMachine *m, u32 a0, u16 ang) {
     s32 v = angle_val(m, (u16)(ang + 0x400));
     v = (v * (s16)ga_read16(m, a0 + 0x62)) >> 8;
@@ -3461,7 +3457,7 @@ static void ga_object_orbit_y(GaMachine *m, u32 a0, u16 ang) {
 
 static void enemy_ca0a(GaMachine *m, u32 a0);
 
-/* $AE50 (tipo $29): objeto de cenário que anda para a esquerda e some em X < $60. */
+/* $AE50 (type $29): scenery object that moves left and disappears at X < $60. */
 static void obj_type29(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $AE50 bset / bne $AE78 */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -3478,8 +3474,8 @@ static void obj_type29(GaMachine *m, u32 a0) {
     enemy_ca0a(m, a0);                                           /* $AE82 jmp $CA0A */
 }
 
-/* $AE88 (tipo $2A): par de objetos de cenário que balançam em Y e seguem a
- * câmera ($C204/$C208). O init cria o segundo ($D580+) e cai no por-quadro. */
+/* $AE88 (type $2A): pair of scenery objects that sway in Y and follow the
+ * camera ($C204/$C208). The init creates the second ($D580+) and falls into the per-frame. */
 static void obj_type2A(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $AE8E bset / bne $AF08 */
         u32 a5;
@@ -3519,7 +3515,7 @@ static void magic_spawn_particle(GaMachine *m, u32 a0, u8 d2, u16 d3, u16 d4);
 static void magic_8e30(GaMachine *m, u32 a0, u16 d1, u16 d2);
 static void magic_particle_move(GaMachine *m, u32 a0);
 
-/* $917A: treme a tela — $C21C -= d1 e os 10 objetos de $D000 andam d1 em Y. */
+/* $917A: shakes the screen — $C21C -= d1 and the 10 objects of $D000 move d1 in Y. */
 static void magic_shake(GaMachine *m, u16 d1) {
     int i;
     ga_write16(m, 0xFFC21C, (u16)(ga_read16(m, 0xFFC21C) - d1));   /* $917A */
@@ -3530,7 +3526,7 @@ static void magic_shake(GaMachine *m, u16 d1) {
     }
 }
 
-/* $9196 (tipo $0C): pedra da magia do Ax ($32274) que cai como partícula. */
+/* $9196 (type $0C): stone of Ax's magic ($32274) that falls as a particle. */
 static void magic_rock0c(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $9196 bset / beq $91AA */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -3547,7 +3543,7 @@ static void magic_rock0c(GaMachine *m, u32 a0) {
     magic_particle_move(m, a0);                                  /* $91A6 bra $91D6 */
 }
 
-/* $8F8C (tipo $0B): magia do Ax com 6 potes — o terremoto. */
+/* $8F8C (type $0B): Ax's magic with 6 pots — the earthquake. */
 static void magic_ax0b(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $8F8C bset / beq $90D8 */
         u32 pos;
@@ -3594,14 +3590,14 @@ static void magic_ax0b(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x66, (u16)-(s16)d1);                 /* $8FD2 neg.w */
         magic_shake(m, d1);                                      /* $8FD6 bsr $917A */
     }
-    if (m->ram[(a0 + 0x63) & 0xFFFF] >= 0x0C)                    /* $8FEE..$8FFE: só depois do passo $0C */
+    if (m->ram[(a0 + 0x63) & 0xFFFF] >= 0x0C)                    /* $8FEE..$8FFE: only after step $0C */
         magic_spawn_particle(m, a0, 0x0C, 0, 0xFFA8);            /* cai no $9000 */
     magic_cram_anim(m, 0);                                       /* $8FDE bsr $8CF4 */
     magic_flicker(m, a0);                                        /* $8FE2 bra $8C46 */
 }
 
-/* $8C14: paleta de fundo ($8CF4), pisca os objetos ($8C46) e anima a paleta
- * $387A2 (3 passos de $12 bytes, +$14). */
+/* $8C14: background palette ($8CF4), blink objects ($8C46) and animate the palette
+ * $387A2 (3 steps of $12 bytes, +$14). */
 static void magic09_tick(GaMachine *m, u32 a0) {
     u32 pos;
     magic_cram_anim(m, 0);                                       /* $8C14 bsr $8CF4 */
@@ -3612,20 +3608,20 @@ static void magic09_tick(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x14) & 0xFFFF] = 0;
 }
 
-/* $2BD4 com a fonte na ROM: RLE ($3120, base d0) -> $FF2000 -> plano (d7). */
+/* $2BD4 with the font in ROM: RLE ($3120, base d0) -> $FF2000 -> plane (d7). */
 static void magic_rle_to_plane(GaMachine *m, u32 src, u16 d0, u32 d7, u16 d6, u16 d5) {
     u32 pos = src;
     ga_plane_words_decode(m, &pos, d0, &m->ram[0x2000], 0x1000);
     ga_row_copy_words(m, d7, &m->ram[0x2000], (u32)d6 + 1u, (u32)d5 + 1u);
 }
 
-/* FE2D 1..4 ou 6: estas cenas guardam/repõem a meia paleta $C060 em $C300. */
+/* FE2D 1..4 or 6: these scenes store/replace the half palette $C060 in $C300. */
 static int magic09_scene_pal(GaMachine *m) {
     u8 c = m->ram[0xFE2D];
     return c != 0 && (c == 6 || c < 5);                          /* $8D32..$8D46 / $8B20..$8B34 */
 }
 
-/* $89B6 (tipo $09): magia da Tyris com 9 potes — a fênix. */
+/* $89B6 (type $09): Tyris magic with 9 pots — the phoenix. */
 static void magic_tyris09(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $89B6 bset / beq $8D30 */
         u32 pos;
@@ -3673,7 +3669,7 @@ static void magic_tyris09(GaMachine *m, u32 a0) {
         ga_object_orbit(m, a0, 0x20);
         if (ga_read16(m, a0 + 0x60) == 0) {                      /* $8A0A */
             m->ram[(a0 + 0x42) & 0xFFFF] = 8;
-            ga_write16(m, a0 + 0x2C, 2);                         /* $8A16 move.w: só a palavra alta */
+            ga_write16(m, a0 + 0x2C, 2);                         /* $8A16 move.w: only the high word */
         }
         magic_scroll_sync(m, a0);                                /* $8A1C bra $8E28 */
         return;
@@ -3718,7 +3714,7 @@ static void magic_tyris09(GaMachine *m, u32 a0) {
             magic09_tick(m, a0);                                 /* $8AE4 bne $8C14 */
             return;
         }
-        {                                                        /* $8AE8: devolve a arte da fase */
+        {                                                        /* $8AE8: returns the phase artifact */
             u32 src = ga_read32(m, 0x8E96u + (u32)ga_read16(m, 0xFFFE2C) * 4u);
             int i;
             ga_vdp_ctrl(m, 0x4000);                              /* $8AFC */
@@ -3746,7 +3742,7 @@ static void magic_tyris09(GaMachine *m, u32 a0) {
 
 static void magic_8e30(GaMachine *m, u32 a0, u16 d1, u16 d2);
 
-/* $935C: quadro da partícula pelos sinais de +$2C/+$28 (tabela $937A). */
+/* $935C: particle frame by +$2C/+ $28 signs (table $937A). */
 static void magic_particle_frame(GaMachine *m, u32 a0) {
     u32 d0 = (m->ram[(a0 + 0x2C) & 0xFFFF] & 0x80) ? 0u : 8u;   /* $935C..$9366 */
     if (m->ram[(a0 + 0x28) & 0xFFFF] & 0x80)                      /* $9368 */
@@ -3754,8 +3750,8 @@ static void magic_particle_frame(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x0A, ga_read32(m, 0x937Au + d0));        /* $9372 */
 }
 
-/* $91D6: partícula cai (+$28 até $80000, +$2000 por quadro) e anda com +$2C;
- * some fora de $40..$1DF ou quando a magia acaba ($C104 bit3). */
+/* $91D6: particle falls (+$28 until $80000, +$2000 per frame) and moves with +$2C;
+ * exits outside $40..$1DF or when the magic ends ($C104 bit3). */
 static void magic_particle_move(GaMachine *m, u32 a0) {
     u32 d0 = ga_read32(m, a0 + 0x28);
     if (!(d0 & 0x80000000u)) {                                   /* $91DA btst #31 */
@@ -3781,7 +3777,7 @@ l_9200:
         ga_object_kill(m, a0);
 }
 
-/* $933C (tipo $0E): partícula da magia $0D. */
+/* $933C (type $0E): magic particle $0D. */
 static void magic_particle0e(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $933C bset / beq $934A */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -3795,8 +3791,8 @@ static void magic_particle0e(GaMachine *m, u32 a0) {
     magic_particle_move(m, a0);                                  /* $9346 bra $91D6 */
 }
 
-/* $9000: a cada 4 quadros (+$64) solta uma partícula do tipo d2 em
- * (+$1C + d3, +$18 + d4), com a velocidade da tabela $9058[+$62]. */
+/* $9000: every 4 frames (+$64) releases a particle of type d2 in
+ * (+$1C + d3, +$18 + d4), with the velocity from table $9058[+$62]. */
 static void magic_spawn_particle(GaMachine *m, u32 a0, u8 d2, u16 d3, u16 d4) {
     u32 a5, a2;
     u8 d0;
@@ -3815,7 +3811,7 @@ static void magic_spawn_particle(GaMachine *m, u32 a0, u8 d2, u16 d3, u16 d4) {
     ga_write32(m, a5 + 0x2C, ga_read32(m, a2 + 4));              /* $9052 */
 }
 
-/* $930A: anima a paleta ($387D8, 6 passos de $40 bytes a cada 3 quadros). */
+/* $930A: animates the palette ($387D8, 6 steps of $40 bytes every 3 frames). */
 static void magic_cram_cycle(GaMachine *m, u32 a0) {
     u32 pos;
     if (m->ram[(a0 + 0x70) & 0xFFFF]-- != 0)                     /* $930A subq.b / bcc */
@@ -3827,7 +3823,7 @@ static void magic_cram_cycle(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x71) & 0xFFFF] = 0;
 }
 
-/* $9244 (tipo $0D): magia da Tyris com 8 potes — chuva de fogo por $100 quadros. */
+/* $9244 (type $0D): Tyris magic with 8 pots — fire rain for $100 frames. */
 static void magic_tyris0d(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $9244 bset / beq $9268 */
         u32 pos;
@@ -3867,14 +3863,14 @@ static void magic_tyris0d(GaMachine *m, u32 a0) {
     magic_flicker(m, a0);                                        /* $9264 bra $8C46 */
 }
 
-/* $8E30: casa os scrolls ($C218/$C21A) com a posição do objeto, centro (d1,d2). */
+/* $8E30: packs the scrolls ($C218/$C21A) with the object position, center (d1,d2). */
 static void magic_8e30(GaMachine *m, u32 a0, u16 d1, u16 d2) {
     ga_write16(m, 0xFFC218, (u16)(-(s16)(ga_read16(m, a0 + 0x18) - d1) & 0x1FF));
     ga_write16(m, 0xFFC21A, (u16)((ga_read16(m, a0 + 0x1C) - d2) & 0x1FF));
 }
 
-/* $8E60: copia o mapa $FF0000 -> $FF2000 só com os tiles abaixo do limite
- * da cena ($8E50[$FE2C]); os demais viram 0 (o cenário some sob a magia). */
+/* $8E60: copies the map $FF0000 -> $FF2000 only with tiles below the scene limit
+ * ($8E50[$FE2C]); the rest become 0 (the scenery disappears under magic). */
 static void magic_8e60(GaMachine *m) {
     s16 d3 = (s16)ga_read16(m, 0x8E50u + (u32)ga_read16(m, 0xFFFE2C) * 2u);
     int i;
@@ -3884,14 +3880,14 @@ static void magic_8e60(GaMachine *m) {
     }
 }
 
-/* $A55C: quadro do dragão pela metade da órbita (+$60 & $FFF). */
+/* $A55C: dragon frame at half orbit (+$60 & $FFF). */
 static void magic_dragon_frame(GaMachine *m, u32 a0) {
     u32 d0 = ((ga_read16(m, a0 + 0x60) & 0xFFF) >= 0x800) ? 0x35890u : 0x35878u;
     ga_write32(m, a0 + 0x0A, d0);
 }
 
-/* $A50C: órbita para trás (-$40) e, até o raio vertical chegar a $C0,
- * cresce a cada 5 quadros (+$62 += 1, +$64 += 2, +$66 -= 1). */
+/* $A50C: orbit backward (-$40) and, until the vertical radius reaches $C0,
+ * increases every 5 frames (+$62 += 1, +$64 += 2, +$66 -= 1). */
 static void magic_dragon_orbit(GaMachine *m, u32 a0) {
     ga_object_orbit(m, a0, -0x40);                   /* $A50C/$A50E */
     magic_dragon_frame(m, a0);                       /* $A512 */
@@ -3905,7 +3901,7 @@ static void magic_dragon_orbit(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x66, (u16)(ga_read16(m, a0 + 0x66) - 1));
 }
 
-/* $A4FC (tipo $26): segunda cabeça do dragão, orbita até o $25 sair ($D542 = 8). */
+/* $A4FC (type $26): second dragon head, orbits until $25 exits ($D542 = 8). */
 static void magic_dragon26(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $A4FC bset / beq $A538 */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -3925,7 +3921,7 @@ static void magic_dragon26(GaMachine *m, u32 a0) {
     magic_dragon_orbit(m, a0);                       /* $A50C */
 }
 
-/* $A4CA: anima a paleta do dragão ($3597A, 3 passos de 12 bytes a cada 4 quadros). */
+/* $A4CA: animates the dragon palette ($3597A, 3 steps of 12 bytes every 4 frames). */
 static void magic_dragon_cram(GaMachine *m, u32 a0) {
     u16 d0;
     u32 pos;
@@ -3940,7 +3936,7 @@ static void magic_dragon_cram(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x12, 0);
 }
 
-/* $A338 (tipo $25): dragão de fogo da Tyris (6 potes). */
+/* $A338 (type $25): Tyris fire dragon (6 pots). */
 static void magic_dragon25(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $A338 bset / beq $A43A */
         u32 a1, pos;
@@ -3996,7 +3992,7 @@ static void magic_dragon25(GaMachine *m, u32 a0) {
         ga_write32(m, a0 + 0x0A, ((s32)d1 < 0) ? 0x35878u : 0x35890u);   /* $A39E..$A3AE */
         return;
     }
-    case 0x04:                                       /* $A3E0: as duas cabeças giram */
+    case 0x04:                                       /* $A3E0: both heads rotate */
         magic_dragon_orbit(m, a0);                   /* $A3E0 bsr $A50C */
         if ((ga_read16(m, a0 + 0x60) & 0x7FF) == 0)  /* $A3E4..$A3EC */
             ga_sound_sfx(m, 0x9F);
@@ -4008,7 +4004,7 @@ static void magic_dragon25(GaMachine *m, u32 a0) {
             ga_sound_sfx(m, 0x9E);                   /* $A414/$A416 */
         }
         return;
-    case 0x08:                                       /* $A41C: varre o cenário */
+    case 0x08:                                       /* $A41C: scans the scene */
         ga_object_orbit(m, a0, -8);                  /* $A41C/$A41E */
         magic_8e30(m, a0, 0xB0, 0xB0);               /* $A422..$A42A */
         if (ga_read16(m, a0 + 0x60) == 0x8000)       /* $A42E */
@@ -4019,8 +4015,8 @@ static void magic_dragon25(GaMachine *m, u32 a0) {
     }
 }
 
-/* $A1F8: a cada 5 quadros solta uma bola de fogo tipo $24 em $D580+
- * (+$40 = quantas faltam, de 5 a 1; +$3C da tabela $A24A[+$40]). */
+/* $A1F8: every 5 frames it releases a fireball type $24 at $D580+
+ * (+$40 = how many left, from 5 to 1; +$3C from table $A24A[+$40]). */
 static void magic_tyris23_spawn(GaMachine *m, u32 a0) {
     u8 n = m->ram[(a0 + 0x40) & 0xFFFF];
     u32 a5;
@@ -4038,8 +4034,8 @@ static void magic_tyris23_spawn(GaMachine *m, u32 a0) {
     m->ram[(a0 + 0x40) & 0xFFFF] = (u8)(n - 1);      /* $A246 */
 }
 
-/* $A184 (tipo $23): magia da Tyris (níveis altos) — 180 quadros, solta 5
- * bolas de fogo $24 e restaura tudo no fim ($8B7A). */
+/* $A184 (type $23): Tyris magic (high levels) — 180 frames, releases 5
+ * fireballs $24 and restores everything at the end ($8B7A). */
 static void magic_tyris23(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $A184 bset / beq $A1A0 */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4073,9 +4069,9 @@ static void magic_tyris23(GaMachine *m, u32 a0) {
     magic_cram_anim(m, 0);                           /* $A19A bsr $8CF4 */
 }
 
-/* $A256 (tipo $24): bola de fogo da magia $23 — corre no chão em direção à
- * profundidade-alvo (+$3C), sobe degraus e some ao sair da tela. Todo o
- * corpo termina no $CA0A (pea em $A260), inclusive o init. */
+/* $A256 (type $24): fireball magic spell $23 — runs on the ground toward the
+ * target depth (+$3C), climbs stairs and disappears when leaving the screen. The
+ * entire body ends at $CA0A (pea at $A260), including the init. */
 static void magic_fireball24(GaMachine *m, u32 a0) {
     u16 d7 = 0;
     int c;
@@ -4116,7 +4112,7 @@ static void magic_fireball24(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x2C, 4);                     /* $A2B2 */
     c = ga_stage_bfbc_d7(m, a0, 0, 0x1C, &d7);       /* $A2B8..$A2BC */
     if (d7 == ga_read16(m, a0 + 0x24)) {             /* $A2C0 beq $A2EC */
-    } else if (c) {                                  /* $A2C2 bcc $A2EE (aqui: C=1) */
+    } else if (c) {                                  /* $A2C2 bcc $A2EE (here: C=1) */
         if (d7 == 0x7E00)                            /* $A2C4 */
             ga_write16(m, a0 + 0x30, 4);             /* $A2DC */
         else if (d7 == 0x8100)                       /* $A2CA */
@@ -4180,11 +4176,11 @@ static void magic_tyris_finale(GaMachine *m, u32 a0) {
 
 /* ------------------------------------------------------------------ */
 /* Efeitos visuais da magia (tipos $10/$11/$14/$15/$16/$19/$1A/$1B/     */
-/* $21/$22) — handlers fiéis da tabela $B76C.                          */
+/* $21/$22) — handlers faithful to the $B76C table.                          */
 /* ------------------------------------------------------------------ */
 
-/* $9954: converte o endereço "antigo" ((Y&$1F8)<<4 + (X&$1F8)>>2 + $C000)
- * no comando de escrita de VRAM (CD=VRAM, A13-0 na 1ª palavra). */
+/* $9954: converts the "old" address ((Y&$1F8)<<4 + (X&$1F8)>>2 + $C000)
+ * to the VRAM write command (CD=VRAM, A13-0 in the 1st word). */
 static u32 magic_vram_cmd(u16 v) {
     u16 d6 = (u16)(v & 0xC000);
     u32 d7 = v & 0x3FFFu;
@@ -4195,14 +4191,14 @@ static u32 magic_vram_cmd(u16 v) {
     return d7;
 }
 
-/* $9530 (tipo $10): efeito animado que vive enquanto a magia roda e morre
- * quando a animação fecha o ciclo (d7 = $FF do $B4A2). */
+/* $9530 (type $10): animated effect that lives while magic is running and dies
+ * when the animation closes the cycle (d7 = $FF of $B4A2). */
 static void magic_effect10(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $954C init */
         m->ram[a0 & 0xFFFF] |= 0x80;
         ga_write8(m, a0 + 0x15, 6);
         ga_write8(m, a0 + 0x16, 6);
-        ga_write32(m, a0 + 0x0E, 0x35F28u);          /* tabela de animação */
+        ga_write32(m, a0 + 0x0E, 0x35F28u);          /* animation table */
         ga_write16(m, a0 + 0x7C, 8);                 /* espelho da tabela  */
         ga_write16(m, a0 + 0x20, 0x00C0);            /* profundidade       */
         ga_write8(m, a0 + 0x17, 0xC0);
@@ -4217,16 +4213,16 @@ static void magic_effect10(GaMachine *m, u32 a0) {
         ga_object_kill(m, a0);                       /* $9546 */
 }
 
-/* $9648: sobe a "cortina" do tipo $11 — a cada quadro consome um byte da
- * tabela $95F6 (0/$04/$08/$0C = arte da tabela $9638, $10 = limpeza) e
- * desenha 16 linhas de 9 words nos 4 comandos de $95E6. Devolve carry = 1
- * quando a tabela termina ($FF). */
+/* $9648: raises the "curtain" of type $11 — every frame consumes one byte from
+ * the $95F6 table (0/$04/$08/$0C = art from the $9638 table, $10 = clear) and
+ * draws 16 lines of 9 words in the 4 $95E6 commands. Returns carry = 1
+ * when the table ends ($FF). */
 static int magic_effect11_rows(GaMachine *m, u32 a0) {
     static const u32 cmds[4] = { 0x43020003u, 0x44140003u,
                                  0x43260003u, 0x44380003u };
     u8 c = (u8)(m->ram[(a0 + 0x16) & 0xFFFF] - 1);
     m->ram[(a0 + 0x16) & 0xFFFF] = c;
-    if (c != 0xFF)   /* bcc: sem empréstimo */                                 /* $964C: bcc $9694 */
+    if (c != 0xFF)   /* bcc: no loan */                                 /* $964C: bcc $9694 */
         return 0;
     m->ram[(a0 + 0x16) & 0xFFFF] = 1;                /* $9650 */
     {
@@ -4251,8 +4247,7 @@ static int magic_effect11_rows(GaMachine *m, u32 a0) {
     return 0;
 }
 
-/* $9578 (tipo $11): cortina de arte que sobe por 4 comandos de VRAM e, no
- * fim da tabela, chama o restauro $8B7A. */
+/* $9578 (type $11): art curtain that rises using 4 VRAM commands and, at the end of the table, calls the restore $8B7A. */
 static void magic_effect11(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $958E init */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4282,8 +4277,8 @@ static void magic_effect11(GaMachine *m, u32 a0) {
     magic_flicker(m, a0);                            /* $958A bra $8C46 */
 }
 
-/* $97B0 (tipo $14): como o finalizador $13, mas com a tabela de sprites
- * $98B2 (d1 = 7, d2 = 5) e o mesmo temporizador $E0. */
+/* $97B0 (type $14): like the terminator $13, but with the sprite table
+ * $98B2 (d1 = 7, d2 = 5) and the same timer $E0. */
 static void magic_effect14(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $97E6 init */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4307,15 +4302,15 @@ static void magic_effect14(GaMachine *m, u32 a0) {
     magic_flicker(m, a0);                            /* $97E2 bra $8C46 */
 }
 
-/* $9914: init comum dos tipos $15/$16 — calcula o comando de VRAM do bloco
- * ((Y&$1F8)<<4 + (X&$1F8)>>2) e guarda em +$6C. O bit7 de (a0) só é ligado
- * depois da espera de +$63. */
+/* $9914: common init for types $15/$16 — calculates the VRAM command for the block
+ * ((Y&$1F8)<<4 + (X&$1F8)>>2) and stores it in +$6C. Bit7 of (a0) is only set
+ * after the wait on +$63. */
 static void magic_effect1516_init(GaMachine *m, u32 a0) {
     m->ram[(a0 + 2) & 0xFFFF] |= 0x80;               /* $9914 */
     {
         u8 c = (u8)(m->ram[(a0 + 0x63) & 0xFFFF] - 1);
         m->ram[(a0 + 0x63) & 0xFFFF] = c;
-        if (c != 0xFF)   /* bcc: sem empréstimo */                             /* $991E: bcc $9952 */
+        if (c != 0xFF)   /* bcc: no loan */                             /* $991E: bcc $9952 */
             return;
     }
     m->ram[a0 & 0xFFFF] |= 0x80;                     /* $9922 */
@@ -4329,9 +4324,9 @@ static void magic_effect1516_init(GaMachine *m, u32 a0) {
     }
 }
 
-/* $98E2 (tipo $15): arte de fundo animada no bloco do +$6C; quando a
- * animação volta ao quadro 0, limpa o bloco com o MESMO tamanho do $94EA
- * (d5/d6) e morre. */
+/* $98E2 (type $15): animated background art in the +$6C block; when the
+ * animation returns to frame 0, clear the block with the SAME size as $94EA
+ * (d5/d6) and die. */
 static void magic_effect15(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $98E2 */
         magic_effect1516_init(m, a0);
@@ -4351,8 +4346,7 @@ static void magic_effect15(GaMachine *m, u32 a0) {
     }
 }
 
-/* $996C (tipo $16): como o $15 mas com a tabela $3292C e o sentido da
- * checagem da magia invertido quando $C105 bit7 (2 jogadores). */
+/* $996C (type $16): like $15 but with the $3292C table and the magic check direction inverted when $C105 bit7 (2 players). */
 static void magic_effect16(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $996C */
         magic_effect1516_init(m, a0);
@@ -4377,9 +4371,9 @@ static void magic_effect16(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9D3A: init do projétil tipo $19 — amostra o chão ($BFD6 com d2=0,
- * d3=$F8), escolhe a arte pelo sinal da velocidade +$2C e publica o 1º
- * quadro ($B472). */
+/* $9D3A: init of the $19 type projectile — samples the floor ($BFD6 with d2=0,
+ * d3=$F8), selects the sprite based on the sign of velocity +$2C and publishes the 1st
+ * frame ($B472). */
 static void magic_effect19_init(GaMachine *m, u32 a0) {
     u16 d7 = ga_stage_bfd6(m, a0, 0, -8, NULL, NULL, NULL);
     u32 a1 = (m->ram[(a0 + 0x2C) & 0xFFFF] & 0x80) ? 0x37226u : 0x37210u;
@@ -4392,8 +4386,8 @@ static void magic_effect19_init(GaMachine *m, u32 a0) {
     (void)anim_script_body(m, a0, a1);               /* $9D72 bra $B472 */
 }
 
-/* $9CB6 (tipo $19): projétil de magia do Gilius — anda em profundidade/X,
- * morre nas bordas e no bloco $7E00/$8200, e sobe/desce com o chão. */
+/* $9CB6 (type $19): Gilius magic projectile — moves in depth/X,
+ * dies at edges and at block $7E00/$8200, and rises/falls with the floor. */
 static void magic_effect19(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $9CBA */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4427,7 +4421,7 @@ static void magic_effect19(GaMachine *m, u32 a0) {
         u16 d7 = 0;
         u16 d6;
         if (ga_stage_bfbc_d7(m, a0, 0, 0, &d7))       /* $9D14 bsr $BFBC */
-            return;                                   /* (carry não usado) */
+            return;                                   /* (carry unused) */
         if (d7 == 0x8200 || d7 == 0x7E00) {           /* $9D1A/$9D22 */
             ga_object_kill(m, a0);
             return;
@@ -4441,10 +4435,10 @@ static void magic_effect19(GaMachine *m, u32 a0) {
     }
 }
 
-/* $9AAA: init dos efeitos de fundo do Gilius (tipos $1A/$1B) — copia a
- * posição do pai, converte as duas âncoras ((Y,X) e (Y-$48,X-$18)) em
- * comandos de VRAM (+$50/+$5C) e guarda o deslocamento da tabela (+$54) e o
- * quadro inicial (+$58). */
+/* $9AAA: init of Gilius background effects (types $1A/$1B) — copies the
+ * parent position, converts the two anchors ((Y,X) and (Y-$48,X-$18)) into
+ * VRAM commands (+$50/+$5C) and stores the table offset (+$54) and the
+ * initial frame (+$58). */
 static void magic_effect1A_init(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x38);                /* $9AAA: pai */
     u16 d7, d1 = 0, d2 = 0;
@@ -4495,9 +4489,9 @@ static void magic_effect1A(GaMachine *m, u32 a0) {
     magic_gilius_anim(m, a0, 0x1B, 2);               /* $9D96 bra $9B26 */
 }
 
-/* $9DA6 (tipo $1B): cortina de arte do Gilius 4 em duas fases — a primeira
- * até a linha $25 (callback $9DE4 reconfigura o objeto), a segunda com a
- * arte $371EA. */
+/* $9DA6 (type $1B): Gilius 4 art curtain in two phases — the first
+ * until line $25 (callback $9DE4 reconfigures the object), the second with
+ * art $371EA. */
 static void magic_effect1B(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $9DE0 bra $9AAA */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4518,9 +4512,9 @@ static void magic_effect1B(GaMachine *m, u32 a0) {
     magic_gilius_anim(m, a0, 0x25, 3);               /* $9DC6 bra $9B26 */
 }
 
-/* $9FCC (tipo $21): onda de choque da Tyris — orbita até o ângulo alvo,
- * cresce, e na batida ($D502 bit6) salta para os parâmetros da tabela
- * $A0E2[+$40]; morre quando a magia acaba. */
+/* $9FCC (type $21): Tyris shockwave — orbits until the target angle,
+ * grows, and on impact ($D502 bit6) jumps to the table parameters
+ * $A0E2[+$40]; dies when the magic ends. */
 static void magic_effect21(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $A12A init */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4552,7 +4546,7 @@ static void magic_effect21(GaMachine *m, u32 a0) {
         {
             u8 c0 = m->ram[(a0 + 0x70) & 0xFFFF];
             m->ram[(a0 + 0x70) & 0xFFFF] = (u8)(c0 - 1);   /* $A068 subq.b */
-            if (c0 == 0) {                           /* $A06C bcs: empréstimo */
+            if (c0 == 0) {                           /* $A06C bcs: loan */
                 m->ram[(a0 + 0x70) & 0xFFFF] = 4;    /* $A070 */
                 if (ga_read16(m, a0 + 0x66) != 0x00C0) {
                     ga_write16(m, a0 + 0x66,
@@ -4582,12 +4576,12 @@ static void magic_effect21(GaMachine *m, u32 a0) {
         break;
     default:                                         /* $A0D0 (estado $0C) */
         if (!(m->ram[0xC104] & 0x08))                /* $A0D6 beq $B41C */
-            ga_object_kill(m, a0);                   /* o rts do $B41C volta ao $A034 (pea): */
-        break;                                       /* a continuação roda no objeto zerado */
+            ga_object_kill(m, a0);                   /* the rts from $B41C returns to $A034 (pea): */
+        break;                                       /* the continuation runs on the zeroed object */
     }
-    /* continuação $A034/$A04E: índice de animação pelo ângulo (só nos estados
-     * 4/8/C, que empilham $A034; o estado 0 empilha $A04E), órbita,
-     * profundidade = Y e animação. */
+    /* continuation $A034/$A04E: animation index by angle (only in states
+     * 4/8/C, which stack $A034; state 0 stacks $A04E), orbit,
+     * depth = Y and animation. */
     if (estado != 0x00) {
         u16 ang = (u16)((u16)(ga_read16(m, a0 + 0x60) + 0x400) & 0x0FFF);
         ga_write16(m, a0 + 0x12, (ang < 0x800) ? 0 : 4);     /* $A034 */
@@ -4597,8 +4591,8 @@ static void magic_effect21(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 0);                        /* $A05E */
 }
 
-/* $A150 (tipo $22): efeito animado simples (arte $34FF4) que morre junto
- * com a magia. */
+/* $A150 (type $22): simple animated effect (art $34FF4) that dies along
+ * with the magic. */
 static void magic_effect22(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {             /* $A16A init */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -4647,10 +4641,10 @@ static void obj_type0A(GaMachine *m, u32 a0) {
     ga_object_kill(m, a0);                           /* $8F0C */
 }
 
-/* $79E6-$7AAA: dispara a magia — escolhe a tabela do personagem em $79D4 e
- * solta `magia` objetos tipo $0A orbitando o jogador (2 em 2, nas duas
- * paridades do índice). O $C130 guarda o número de objetos e o $C12E o tipo
- * do finalizador. */
+/* $79E6-$7AAA: fires the magic — chooses the character table in $79D4 and
+ * releases `magic` objects of type $0A orbiting the player (2 in 2, in the two
+ * parities of the index). The $C130 stores the number of objects and the $C12E the
+ * finalizer type. */
 static void magic_spawn(GaMachine *m, u32 a0, u32 a2) {
     u32 a3 = a2 + 4;
     u8 mag = m->ram[a3 & 0xFFFF];
@@ -4685,11 +4679,11 @@ static void magic_spawn(GaMachine *m, u32 a0, u32 a2) {
             m->ram[a3 & 0xFFFF] = v;
         }
     } else {
-        /* $7A40 do ORIGINAL: `clr.b (a3)` — no ARCADE a magia consome a
-         * barra inteira. O dump do projeto tem um NOP neste ponto (patch de
-         * "magia infinita": a barra começava em 4 e nunca caía), então o
-         * port seguia sem consumir e todo cast saía no nível máximo. O
-         * oráculo da ROM original (SMD) confirma: FE80 4 -> 0 no cast. */
+        /* $7A40 from ORIGINAL: `clr.b (a3)` — in ARCADE the magic consumes the
+         * entire bar. The project dump has a NOP at this point (patch of
+         * "infinite magic": the bar started at 4 and never fell), so the
+         * port continued without consuming and every cast exited at the max level. The
+         * ROM original oracle (SMD) confirms: FE80 4 -> 0 on cast. */
         m->ram[a3 & 0xFFFF] = 0;
     }
     d0 &= 0x0F;                                      /* $7A4E */
@@ -4722,10 +4716,10 @@ static void magic_spawn(GaMachine *m, u32 a0, u32 a2) {
     }
 }
 
-/* $7598 (estado $08): corrida — double-tap na direção. Acelera até $40000,
- * anima o índice $18 e volta ao estado $00 quando solta/bate. O B (borda)
- * liga +$41 bit0 e o $7646 (continuação do $72EE) passa para o estado $34
- * (salto da corrida); o C entra na voadora com impulso ($402). */
+/* $7598 (state $08): sprint — double-tap in direction. Accelerates until $40000,
+ * animates index $18 and returns to state $00 when releasing/hitting. The B (edge)
+ * sets +$41 bit0 and the $7646 (continuation of $72EE) goes to state $34
+ * (sprint jump); C enters the flyer with impulse ($402). */
 static void stage_player_run(GaMachine *m, u32 a0, u32 a6) {
     u8 edge = m->ram[(a6 + 1) & 0xFFFF];
     u8 d0;
@@ -4763,14 +4757,14 @@ static void stage_player_run(GaMachine *m, u32 a0, u32 a6) {
     stage_player_fall(m, a0);                    /* $7610 bra $72EE */
     goto l_7646;
 l_7614:
-    ga_write16(m, a0 + 0x42, 0);                 /* $7614: volta ao estado 0 */
+    ga_write16(m, a0 + 0x42, 0);                 /* $7614: returns to state 0 */
     d0 = 0;
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x04)
         d0 = stage_anim_index(m, a0, 0);
-    stage_anim_reset(m, a0, d0);                 /* $863E (o rts volta ao $7646) */
+    stage_anim_reset(m, a0, d0);                 /* $863E (the rts returns to $7646) */
 l_7646:
-    /* $7646: o `pea $7646` de $75BA faz TODOS os caminhos depois dele
-     * (inclusive o $7614 de parar de correr) passarem por aqui. */
+    /* $7646: the `pea $7646` from $75BA makes ALL paths after it
+     * (including the $7614 of stopping sprint) pass through here. */
     {
         u8 old = m->ram[(a0 + 0x41) & 0xFFFF];
         m->ram[(a0 + 0x41) & 0xFFFF] = (u8)(old & (u8)~0x01);   /* $7646 bclr #0 */
@@ -4784,8 +4778,8 @@ l_7646:
     }
 }
 
-/* $77C2 (estado $34): salto da corrida (B durante a corrida). Sobe com
- * $FFFDE000, gravidade $2000/$4000, anda com $40000 e aterrissa no $7528. */
+/* $77C2 (state $34): sprint jump (B during sprint). Rises with
+ * $FFFDE000, gravity $2000/$4000, moves with $40000 and lands at $7528. */
 static void stage_player_run_jump(GaMachine *m, u32 a0) {
     u16 d7 = 0;
     int carry = 0;
@@ -4794,9 +4788,9 @@ static void stage_player_run_jump(GaMachine *m, u32 a0) {
         u16 d0;
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
         ga_write16(m, a0 + 0x54, ga_read16(m, a0 + 0x24));
-        /* $78BA: `bset.b #1,$2(a0)` — a janela de golpe fica aberta durante
-         * todo o salto da corrida (é o que derruba o inimigo na investida).
-         * O port ligava o bit0 e o $BC5C nunca via a caixa de ataque. */
+        /* $78BA: `bset.b #1,$2(a0)` — the hit window stays open during
+         * the entire sprint jump (this is what knocks down the enemy in the charge).
+         * The port set bit0 and $BC5C never saw the attack box. */
         m->ram[(a0 + 2) & 0xFFFF] |= 0x02;
         if (ga_stage_bfbc(m, a0, 0,
                           (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01)
@@ -4846,8 +4840,8 @@ static void stage_player_run_jump(GaMachine *m, u32 a0) {
             d1 = 0x00040000u;
         if (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01) {
             stage_player_left_d1(m, a0, (u32)-(s32)d1);
-            /* $7854/$786C: a parada da corrida nas bordas acompanha o xoff
-             * (no console os valores são $A0/$1A0). */
+            /* $7854/$786C: the run stop at edges follows xoff
+             * (on console the values are $A0/$1A0). */
             if ((s16)ga_read16(m, a0 + 0x1C) <
                 (s16)(0x00A0 - (u16)ga_wide_xoff(m))) {
                 ga_write32(m, a0 + 0x2C, 0);
@@ -4884,9 +4878,9 @@ l_787c:
     }
 }
 
-/* $7532: controle no ar — sem esquerda/direita zera vx; com a direção, anda
- * $1000 por quadro até +-$18000 (zera se encostou na parede: +$44 bit5/bit4)
- * e entra no corpo do movimento ($71BA/$723E) com d1 = a velocidade. */
+/* $7532: air control — without left/right vx is zero; with direction, moves
+ * $1000 per frame until +/--$18000 (zeroes if hit a wall: +$44 bit5/bit4)
+ * and enters the movement body ($71BA/$723E) with d1 = the speed. */
 static void stage_player_air_control(GaMachine *m, u32 a0, u32 a6) {
     u8 pad = m->ram[a6 & 0xFFFF];
     u32 d1;
@@ -4918,10 +4912,10 @@ static void stage_player_air_control(GaMachine *m, u32 a0, u32 a6) {
     }
 }
 
-/* $7458: física do pulo. Com +$2 bit6 (no chão / pousou) conta +$48 e
- * devolve 1 (carry) quando acabou; senão: descendo, testa o pouso ($C028);
- * depois o controle no ar ($7532), o nocaute ($7BD8, que NÃO interrompe), o
- * "no ar" (+$2 bit4) e a gravidade (+$4000, teto $80000). */
+/* $7458: jump physics. With +$2 bit6 (on ground / landed) counts +$48 and
+ * returns 1 (carry) when done; otherwise: falling, tests the landing ($C028);
+ * then air control ($7532), the knockout ($7BD8, which does NOT interrupt), the
+ * "in air" (+$2 bit4) and gravity (+$4000, ceiling $80000). */
 static int stage_player_jump_phys(GaMachine *m, u32 a0, u32 a6) {
     if (m->ram[(a0 + 2) & 0xFFFF] & 0x40) {             /* $7458 btst #6 / beq */
         if (--m->ram[(a0 + 0x48) & 0xFFFF] != 0)        /* $7460 subq.b / bne $7486 */
@@ -4964,8 +4958,8 @@ static int stage_player_jump_phys(GaMachine *m, u32 a0, u32 a6) {
         if (ga_read16(m, a0 + 0x24) >= 0x8100u)         /* $74AE cmpi / bcs $74BA */
             stage_player_knockout(m, a0);               /* $74B6 bsr $7BD8 (e segue) */
         m->ram[(a0 + 2) & 0xFFFF] |= 0x10;              /* $74BA bset #4,$2: no ar */
-        /* $74C0: `btst #$1f,d1` = bit 31 (BTST com registrador é sempre long):
-         * subindo, +$4000; descendo, +$4000 até o teto $80000. */
+        /* $74C0: `btst #$1f,d1` = bit 31 (BTST with register is always long):
+         * rising, +$4000; falling, +$4000 until the ceiling $80000. */
         if (d1 & 0x80000000u)
             d1 += 0x4000;                               /* $74D6 */
         else if (d1 < 0x00080000u)
@@ -4979,13 +4973,13 @@ static int stage_player_jump_phys(GaMachine *m, u32 a0, u32 a6) {
 
 /* ------------------------------------------------------------------ */
 /* Montaria do jogador: $7902 (montar), $7F46/$7F82/$7FD8 (estados $38, */
-/* $60 e $64) e o ataque B $7098. O `move.w #$12,$42` do fim dos golpes */
-/* montados grava estado $00 e +$43 = $12 (big-endian), não um estado    */
-/* $12 (a tabela $6D68 só tem entradas múltiplas de 4).                  */
+/* $60 and $64) and attack B $7098. The `move.w #$12,$42` at the end of the moves */
+/* mounted saves state $00 and +$43 = $12 (big-endian), not a state    */
+/* $12 (the table $6D68 only has entries multiples of 4).                  */
 /* ------------------------------------------------------------------ */
 
-/* $BF50: teste de caixa do $BF40 — objeto a0 contra a3 (stride $80).
- * Comparações SEM sinal (bhi/bcs do original); d4 = tolerância de +$20. */
+/* $BF50: box test of $BF40 — object a0 against a3 (stride $80).
+ * Unsigned comparisons (bhi/bcs from the original); d4 = tolerance of +$20. */
 static int stage_mount_box_overlap(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     s16 d0;
     u32 a2, a1;
@@ -5013,26 +5007,25 @@ static int stage_mount_box_overlap(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     return 1;
 }
 
-/* $7902: tenta montar. Chamado no fim do quadro do estado $00 (o `pea $7902`
- * antes do `bsr $72C4`). Procura a montaria disponível (+$49 bit7) em
- * $D400/$D480, exige a MESMA profundidade (+$24) e caixa sobreposta, e então:
- *   - liga +$3 bit2 (montado) e +$3 bit0;
- *   - limpa o +$49 bit7 da montaria;
- *   - guarda a montaria em +$3C e o jogador no +$60 dela;
- *   - +$43 = $12, estado $38; zera as velocidades;
- *   - copia direção/X/profundidade e corrige o Y pela diferença de
- *     profundidade;
- *   - +$60 do jogador = $8852 (montaria $4F) ou $8856 ($4D/$4E), a tabela
- *     de índices de animação montada (o $8846 lê dessa tabela).
- * Devolve 1 (carry) quando montou. */
+/* $7902: tries to mount. Called at the end of the frame of state $00 (the `pea $7902`
+ * before the `bsr $72C4`). Searches for an available mount (+$49 bit7) in
+ * $D400/$D480, requires the SAME depth (+$24) and overlapping box, and then:
+ *   - sets +$3 bit2 (mounted) and +$3 bit0;
+ *   - clears the +$49 bit7 of the mount;
+ *   - saves the mount in +$3C and the player in the +$60 of it;
+ *   - +$43 = $12, state $38; zeroes the speeds;
+ *   - copies direction/X/depth and corrects Y by the depth difference;
+ *   - +$60 of the player = $8852 (mount $4F) or $8856 ($4D/$4E), the table
+ *     of mounted animation indices (the $8846 reads from this table).
+ * Returns 1 (carry) when mounted. */
 static int stage_player_try_mount(GaMachine *m, u32 a0) {
     u32 a3 = 0xFFD400u;
     int i;
     int found = 0;
 
-    if (m->ram[(a0 + 3) & 0xFFFF] & 0x04)        /* $7902: já montado */
+    if (m->ram[(a0 + 3) & 0xFFFF] & 0x04)        /* $7902: already mounted */
         return 0;
-    for (i = 0; i < 2; i++, a3 += 0x80) {        /* $BF40 com d7=1 */
+    for (i = 0; i < 2; i++, a3 += 0x80) {        /* $BF40 with d7=1 */
         if (stage_mount_box_overlap(m, a0, a3, 8)) {
             found = 1;
             break;
@@ -5042,7 +5035,7 @@ static int stage_player_try_mount(GaMachine *m, u32 a0) {
     if ((u16)ga_read16(m, a3 + 0x24) != (u16)ga_read16(m, a0 + 0x24))
         return 0;                                /* $791E: mesma profundidade */
     if (!(m->ram[(a3 + 0x49) & 0xFFFF] & 0x80))
-        return 0;                                /* $792A: disponível */
+        return 0;                                /* $792A: available */
     m->ram[(a0 + 3) & 0xFFFF] |= 0x04;           /* $792C */
     m->ram[(a3 + 0x49) & 0xFFFF] &= (u8)~0x80;   /* $7932 */
     ga_write32(m, a0 + 0x3C, a3);                /* $7938 */
@@ -5069,8 +5062,8 @@ static int stage_player_try_mount(GaMachine *m, u32 a0) {
     return 1;
 }
 
-/* $7F46 (estado $38): subir na montaria — anima o índice 2 e, no fim, volta
- * ao estado 0, limpa o +$2 bit3 e avisa a montaria (+$49 bit4). */
+/* $7F46 (state $38): mount the mount — animates index 2 and, at the end, returns
+ * to state 0, clears the +$2 bit3 and notifies the mount (+$49 bit4). */
 static void stage_player_mount_state(GaMachine *m, u32 a0) {
     u32 a3 = ga_read32(m, a0 + 0x3C);
     u16 d0 = stage_anim_index(m, a0, 2);         /* $7F4A/$7F4C */
@@ -5089,9 +5082,9 @@ static void stage_player_mount_state(GaMachine *m, u32 a0) {
     }
 }
 
-/* $7F82 (estado $60): golpe montado na montaria $4F — anima o índice 3,
- * +$1 = 8; no fim inverte jogador e montaria, limpa o +$49 bit2 e volta ao
- * estado $00 com +$43 = $12. */
+/* $7F82 (state $60): mounted attack on mount $4F — animates index 3,
+ * +$1 = 8; at the end swaps player and mount, clears the +$49 bit2 and returns to
+ * state $00 with +$43 = $12. */
 static void stage_player_mounted_hit_4f(GaMachine *m, u32 a0) {
     u32 a3 = ga_read32(m, a0 + 0x3C);
     u16 d0 = stage_anim_index(m, a0, 3);         /* $7F86/$7F88 */
@@ -5115,8 +5108,8 @@ static void stage_player_mounted_hit_4f(GaMachine *m, u32 a0) {
     }
 }
 
-/* $7FD8 (estado $64): golpe montado nas montarias $4D/$4E — +$1 = 4, timer
- * +$64 = $2D; no fim limpa o +$49 bit2 e volta ao estado $00 com +$43 = $12. */
+/* $7FD8 (state $64): mounted attack on mounts $4D/$4E — +$1 = 4, timer
+ * +$64 = $2D; at the end clears the +$49 bit2 and returns to state $00 with +$43 = $12. */
 static void stage_player_mounted_hit_4de(GaMachine *m, u32 a0) {
     u32 a3 = ga_read32(m, a0 + 0x3C);
 
@@ -5141,24 +5134,24 @@ static void stage_player_mounted_hit_4de(GaMachine *m, u32 a0) {
     }
 }
 
-/* $6BB6 — handler do jogador (tipo 8). Estados: $00 (input), $04 (voadora),
- * $08 (corrida), $0C (fim de ação), $10..$24 (golpes), $28 (golpe para trás),
- * $2C (ataque aéreo do pulo), $30, $34 (salto da corrida), $38 (montar),
- * $40 (morte), $4C (dano), $60/$64 (golpe montado), $68 (chegada) e $70
- * (saída do stage). */
+/* $6BB6 — player handler (type 8). States: $00 (input), $04 (flying),
+ * $08 (run), $0C (action end), $10..$24 (attacks), $28 (backward attack),
+ * $2C (aerial jump attack), $30, $34 (run jump), $38 (mount),
+ * $40 (death), $4C (damage), $60/$64 (mounted attack), $68 (arrival) and $70
+ * (stage exit). */
 /* ga_ba4c ($BA4C) vem declarada em ga_boot.h. */
 
-/* $7C92 (recuo de dano, por quadro): anima $30 até o fim, aplica a gravidade
- * (+$4000, teto $80000), anda na horizontal com a sonda +-$10 e pousa. Devolve
- * 1 (carry) no pouso: estado $58 (levantar) com +$48 = $20 e o som $97 — ou a
- * MORTE ($7BD8) se a energia chegou a zero (`tst.w $2(a2)`). */
+/* $7C92 (damage retreat, per frame): animates $30 until the end, applies gravity
+ * (+$4000, ceiling $80000), moves horizontally with the probe +/--$10 and lands. Returns
+ * 1 (carry) on landing: state $58 (stand up) with +$48 = $20 and the sound $97 — or
+ * DEATH ($7BD8) if energy reached zero (`tst.w $2(a2)`). */
 static int stage_player_recoil_frame(GaMachine *m, u32 a0, u32 a2) {
     u32 d0;
     s16 d2;
     u16 d7 = 0, d4 = 0;
     int carry = 0;
 
-    d2 = (s16)m->d2_sobra;                          /* d2 que chegou ao jogador */
+    d2 = (s16)m->d2_sobra;                          /* d2 that reached the player */
     if (!(m->ram[(a0 + 2) & 0xFFFF] & 0x40)) {      /* $7C92 btst #6,$2 / bne */
         d2 = stage_anim_step(m, a0, 0x30) ? -1 : 0; /* $7C9A bsr $8608: d2 */
         if (d2)
@@ -5210,14 +5203,14 @@ l_7d1c:                                             /* pousou */
     m->ram[(a0 + 0x48) & 0xFFFF] = 0x20;            /* $7D36 */
     ga_write16(m, a0 + 0x42, 0x5800);               /* $7D3C: levantar */
     if (ga_read16(m, a2 + 2) == 0)                  /* $7D42 tst.w $2(a2) */
-        stage_player_knockout(m, a0);               /* $7D48 bsr $7BD8: sem energia */
+        stage_player_knockout(m, a0);               /* $7D48 bsr $7BD8: no power */
     else
         ga_sound_cmd6(m, 0x97);                     /* $7D52/$7D54 bsr $34C8 */
     return 1;                                       /* ori #1,ccr */
 }
 
-/* $8460: arte do personagem d0 (tabela $8484, 12 bytes por personagem):
- * +$E (animações), +$78 (stream), +$74 (arte) e +$7C = $7C. */
+/* $8460: character sprite for d0 (table $8484, 12 bytes per character):
+ * +$E (animations), +$78 (stream), +$74 (sprite) and +$7C = $7C. */
 static void stage_player_art_ga(GaMachine *m, u32 a0, u8 d0) {
     u32 a6 = 0x8484u + (u32)d0 * 12u;                   /* $8464 mulu / $8468 */
     ga_write32(m, a0 + 0x0E, ga_read32(m, a6));         /* $846C */
@@ -5226,8 +5219,8 @@ static void stage_player_art_ga(GaMachine *m, u32 a0, u8 d0) {
     ga_write16(m, a0 + 0x7C, 0x007C);                   /* $8478 */
 }
 
-/* $767A: anima d0 até o fim (bset #7,$42 -> $863E na 1ª vez; depois $8608);
- * no fim do ciclo, +$48 = $20 e volta ao estado $00. */
+/* $767A: animate d0 until the end (bset #7,$42 -> $863E on the 1st time; then $8608);
+ * at the end of the cycle, +$48 = $20 and returns to state $00. */
 static void stage_player_anim_end(GaMachine *m, u32 a0, u16 d0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {      /* $767A bset / beq $863E */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -5240,9 +5233,9 @@ static void stage_player_anim_end(GaMachine *m, u32 a0, u16 d0) {
     }
 }
 
-/* $7B92: início da morte — tempo do pisca ($30, ou 5 se caiu no buraco),
- * solta a montaria, zera as velocidades e toca o grito do personagem
- * ($3402/$340A: banco de voz digitalizada pelo 7(a2) = personagem). */
+/* $7B92: death start — blink time ($30, or 5 if fell in the pit),
+ * releases the mount, zeroes velocities and plays the character's scream
+ * ($3402/$340A: digital voice bank by 7(a2) = character). */
 static void stage_player_death_init(GaMachine *m, u32 a0, u32 a2) {
     u8 d0 = (ga_read16(m, a0 + 0x24) >= 0x8100) ? 5 : 0x30;   /* $7B92..$7B9C */
     u8 d7;
@@ -5263,9 +5256,9 @@ static void stage_player_death_init(GaMachine *m, u32 a0, u32 a2) {
         ga_sound_load_driver(m, 0x1E0E8u, d7);          /* $7BCE bne $340A */
 }
 
-/* $83F2 (estado $5C): renasce — refaz a arte e a energia ($8460/$4116),
- * invulnerável por $60 quadros (+$3 bit0 / +$46), volta ao chão na entrada
- * da tela ($110, ou $130 para o P2) e anima o índice $54 ($85B4). */
+/* $83F2 (state $5C): rebirth — redraws the sprite and power ($8460/$4116),
+ * invulnerable for $60 frames (+$3 bit0 / +$46), returns to the ground on screen entry
+ * ($110, or $130 for P2) and animates index $54 ($85B4). */
 static void stage_player_respawn(GaMachine *m, u32 a0, u32 a2) {
     u16 d7;
     stage_player_art_ga(m, a0, m->ram[(a2 + 7) & 0xFFFF]);   /* $83F2..$83F8 bsr $8460 */
@@ -5313,7 +5306,7 @@ static void obj_type8(GaMachine *m, u32 a0, u32 a2, u32 a6) {
                             m->ram[(a0 + 7) & 0xFFFF]);
         goto d26;
     }
-    if (m->ram[(a0 + 3) & 0xFFFF] & 0x40) {      /* $6BE6 btst #6: NÃO apaga */
+    if (m->ram[(a0 + 3) & 0xFFFF] & 0x40) {      /* $6BE6 btst #6: DO NOT clear */
         u8 had2 = (u8)(m->ram[(a0 + 2) & 0xFFFF] & 0x04);
         m->ram[(a0 + 2) & 0xFFFF] |= 0x04;       /* $6BF0 bset #2,$2 */
         if (had2)
@@ -5327,8 +5320,8 @@ static void obj_type8(GaMachine *m, u32 a0, u32 a2, u32 a6) {
                 u8 had3 = (u8)(m->ram[(a0 + 3) & 0xFFFF] & 0x08);
                 m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x08;   /* $6C0E bclr #3,$3 */
                 if (had3) {
-                    /* $6C14 bne $6CBE: dano do +$1 do atacante, sem o som e
-                     * sem o $8834 */
+                    /* $6C14 bne $6CBE: damage from +$1 of the attacker, without sound and
+                     * without the $8834 */
                     stage_player_damage(m, a0, a2, d1, ga_read8(m, a5 + 1));
                     goto d26;
                 }
@@ -5355,9 +5348,9 @@ static void obj_type8(GaMachine *m, u32 a0, u32 a2, u32 a6) {
         }
     }
 l_6cf6:
-    /* ($6D0E compara o d1 que sobrou do código anterior com 8; no laço de
-     * objetos ele vale 0 — medido no oráculo — então só o estado $00 segue
-     * para o teste de magia.) */
+    /* ($6D0E compares the d1 remaining from the previous code with 8; in the object loop
+     * it is worth 0 — measured in the oracle — so only state $00 proceeds
+     * to the magic test.) */
     if (ga_read32(m, a0 + 0x34) != 0)            /* $6CF6 */
         goto d26;
     if (st == 0x00)
@@ -5367,8 +5360,8 @@ d14:
     if (m->ram[0xC173] == 0x1C)
         goto d26;
     if (m->ram[(a6 + 1) & 0xFFFF] & 0x40) {      /* $6D1C btst #6 / bne.w $710C: A = magia */
-        /* $6D22 é um SALTO: o rts de $710C/$712E sai do quadro do jogador
-         * sem despachar o estado — o $3C só roda no quadro seguinte. */
+        /* $6D22 is a JUMP: the rts of $710C/$712E exits the player frame
+         * without dispatching the state — the $3C only runs in the next frame. */
         stage_obj_zero_vel(m, a0);               /* $710C bsr $8834 */
         if (!(m->ram[0xC104] & 0x08) &&          /* $7110 */
             (m->ram[(a2 + 4) & 0xFFFF] & 0x0F) != 0) {   /* $7118..$7124 */
@@ -5383,11 +5376,11 @@ d14:
         return;                                  /* $712E rts */
     }
 d26:
-    /* $6D26/$6D44: o original RELÊ o +$42 depois do dano e despacha o estado
-     * NOVO no mesmo quadro. O port usava o estado velho: com o jogador
-     * andando, o handler antigo ($00) relia o joypad e reaplicava o +$30 por
-     * cima do zero do $8834 — o jogador deslizava para o fundo da tela
-     * durante toda a queda ($48/$54). */
+    /* $6D26/$6D44: the original RE-READS the +$42 after damage and dispatches the state
+     * NEW in the same frame. The port used the old state: with the player
+     * moving, the old handler ($00) re-read the joypad and re-applied the +$30 over
+     * the zero of $8834 — the player slid to the bottom of the screen
+     * during the entire fall ($48/$54). */
     st = (u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F);
     m->stage_player_state = st;
     if (m->ram[0xC104] & 0x08) {                 /* $6D26 */
@@ -5409,10 +5402,10 @@ dispatch:
                 if (stage_player_double_tap(m, a0, &d0)) {
                     /* carry: cai no $6E28 */
                 } else if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x20)) {
-                    /* $6DFC/$6E02: btst #$5,$3(a0); bne.b $6E28 — o BNE salta
-                     * com o bit 5 LIGADO (no ar): os golpes só são processados
-                     * no CHÃO (bit 5 desligado). No ar o estado $04 cuida do B.
-                     * (A inversão anterior prendia o jogador em $00 sem atacar.) */
+                    /* $6DFC/$6E02: btst #$5,$3(a0); bne.b $6E28 — the BNE jumps
+                     * with bit 5 ON (in the air): attacks are only processed
+     * on the GROUND (bit 5 OFF). In the air state $04 handles the B.
+     * (The previous inversion trapped the player in $00 without attacking.) */
                     if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x04) &&
                         (d1 & 0x30) == 0x30) {       /* B+C: $6EEE */
                         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x02;   /* $6EEE bclr #1,$44 */
@@ -5433,24 +5426,23 @@ dispatch:
                 }
                 stage_player_ground(m, a0);      /* $6E28: bsr $72C4 */
                 if ((m->ram[a6 & 0xFFFF] & 0x0F) == 0) {
-                    ga_write32(m, a0 + 0x28, 0);   /* $6EE0 (só +$28/+$30!) */
-                    ga_write32(m, a0 + 0x30, 0);   /* $6EE4 — o v2c (+$2C) é
-                                                     * tratado pelo $6E92 abaixo */
+                    ga_write32(m, a0 + 0x28, 0);   /* $6EE0 (only +$28/+$30!) */
+                    ga_write32(m, a0 + 0x30, 0);   /* $6EE4 — the v2c (+$2C) is
+                                                     * handled by $6E92 below */
                     stage_player_gravity(m, a0);
                     stage_player_walk_anim(m, a0, a6);
-                    stage_player_try_mount(m, a0);   /* $7902 (pea antes do $72C4) */
+                    stage_player_try_mount(m, a0);   /* $7902 (pea before $72C4) */
                     break;
                 }
                 m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x80;   /* $6E3C */
                 m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x40;
                 m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x08;
                 if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x20)) {
-                    /* $6E4E/$6E54: btst #$5,$3(a0); bne.b $6E7C — o BNE salta
-                     * com o bit 5 LIGADO (no ar): sobe/desce só no CHÃO.
-                     * O bug do encaixotamento eram os `break` que pulavam o par
-                     * esquerda/direita depois de $714E/$7178: no original a
-                     * execução VOLTA ao $6E7C (rts popa o pea'd) e ainda processa
-                     * esquerda/direita — por isso não há mais `break` aqui. */
+                    /* $6E4E/$6E54: btst #$5,$3(a0); bne.b $6E7C — the BNE jumps
+                     * with bit 5 ON (in the air): move up/down only on GROUND.
+     * The stacking bug was the `break`s that skipped the left/right pair
+     * after $714E/$7178: in the original the execution RETURNS to $6E7C (rts pops the pea'd)
+     * and still processes left/right — so there are no more `break`s here. */
                     if (m->ram[a6 & 0xFFFF] & 0x01) {     /* $714E: sobe (profundidade) */
                         int carry = 0;
                         u16 h = ga_read16(m, a0 + 0x24);
@@ -5458,7 +5450,7 @@ dispatch:
                         u16 d7 = ga_stage_bfd6(m, a0, -4, -8, NULL, NULL,
                                                &carry);
                         if (!carry && (s16)(d7 - h) < 0) {    /* $7156: bmi */
-                            /* bloqueado: d0 = bits de direção do input */
+                            /* blocked: d0 = direction bits of the input */
                             u32 d0 = (u32)(m->ram[a6 & 0xFFFF] & 0x0F);
                             ga_write32(m, a0 + 0x30, d0);
                             ga_write32(m, a0 + 0x28, d0);
@@ -5493,7 +5485,7 @@ dispatch:
                         }
                         stage_player_ground(m, a0);   /* $71B0 bra $72C4 -> rts -> $6E7C */
                         } else {
-                            ga_write32(m, a0 + 0x28, 0);  /* $6E74 (sem sobe/desce) */
+                            ga_write32(m, a0 + 0x28, 0);  /* $6E74 (no move up/down) */
                             ga_write32(m, a0 + 0x30, 0);  /* $6E78 */
                         }
                     }
@@ -5503,12 +5495,12 @@ dispatch:
                 } else if (m->ram[a6 & 0xFFFF] & 0x08) {  /* $7238: direita */
                     stage_player_right(m, a0);
                 } else {
-                    stage_player_gravity(m, a0);           /* $6E92: sem direção
-                                                           * horizontal, o v2c
-                                                           * decai por atrito */
+                    stage_player_gravity(m, a0);           /* $6E92: without
+                                                           * horizontal direction, the v2c
+                                                           * decays by friction */
                 }
                 stage_player_walk_anim(m, a0, a6);
-                stage_player_try_mount(m, a0);   /* $7902 (pea antes do $72C4) */
+                stage_player_try_mount(m, a0);   /* $7902 (pea before $72C4) */
             }
             break;
 
@@ -5531,13 +5523,13 @@ dispatch:
                 if (stage_anim_step(m, a0, d0)) {        /* $7684/$76B8 bsr $8608 */
                     m->ram[(a0 + 0x48) & 0xFFFF] = 0x20; /* $768C/$76C0 */
                     ga_write16(m, a0 + 0x42, 0);         /* $7692/$76C6 */
-                    if (st == 0x24)                      /* $76AC: rotina própria */
+                    if (st == 0x24)                      /* $76AC: custom routine */
                         m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x01;   /* $76CA bclr #0,$3 */
                 }
             }
             break;
 
-        case 0x0C:                               /* $7668: fim de ação */
+        case 0x0C:                               /* $7668: end of action */
             if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
                 ga_sound_cmd6(m, 0x90);                 /* $7674/$7676 bsr $34C8 */
                 m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;   /* $767A bset */
@@ -5583,19 +5575,19 @@ dispatch:
                 if (m->ram[(a0 + 0x34) & 0xFFFF] & 0x80) {
                     air = 1;                             /* $73F8: subindo */
                 } else {
-                    /* $7400-$7412: bem acima do chão (d7 - +$24 >= $18) */
+                    /* $7400-$7412: well above the floor (d7 - +$24 >= $18) */
                     u16 d7 = ga_stage_bfd6(m, a0, 0, -8, NULL, NULL, NULL);
                     u16 h = ga_read16(m, a0 + 0x24);
                     if (d7 >= h && (u16)(d7 - h) >= 0x18)   /* $7408 sub.w / bcs; $740E cmpi / bcs */
                         air = 1;
                 }
                 if (air && (m->ram[(a6 + 1) & 0xFFFF] & 0x10)) {
-                    /* $7414/$744A: B no ar = ataque aéreo (estado $2C) */
+                    /* $7414/$744A: B in air = air attack (state $2C) */
                     ga_write16(m, a0 + 0x42, 0x2C0B);
                     ga_write8(m, a0 + 1, 6);
                     break;
                 }
-                /* $741C: quadro 0 (subindo) ou 1 (caindo) da animação $48 */
+                /* $741C: frame 0 (going up) or 1 (going down) of the $48 animation */
                 m->ram[(a0 + 0x14) & 0xFFFF] =
                     (m->ram[(a0 + 0x34) & 0xFFFF] & 0x80) ? 0 : 1;
                 stage_anim_set_frame(m, a0, 0x48);       /* $742C bsr $8642 */
@@ -5606,7 +5598,7 @@ dispatch:
             }
             break;
 
-        case 0x2C:                               /* $76F6: ataque aéreo */
+        case 0x2C:                               /* $76F6: air strike */
             if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
                 m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
                 ga_sound_cmd6(m, 0x90);              /* $76FE bsr $34C8 */
@@ -5628,7 +5620,7 @@ dispatch:
                         if (m->ram[(a0 + 0x45) & 0xFFFF] >= 4) {
                             fecha = 1;
                         } else {
-                            /* $774E: chão à frente; perto (< $48) vira $30 */
+                            /* $774E: floor ahead; near (< $48) turn $30 */
                             u16 d7 = 0;
                             (void)ga_stage_bfbc_d7(m, a0, 0, 0, &d7);
                             {   /* $7752 sub.w $24,d7 / bcc / neg.w */
@@ -5662,7 +5654,7 @@ dispatch:
                 ga_write16(m, a0 + 0x42, 0x8402);    /* $779E */
             break;
 
-        case 0x28:                               /* $76D2: golpe para trás */
+        case 0x28:                               /* $76D2: hit backward */
             if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
                 m->ram[(a0 + 0x44) & 0xFFFF] ^= 0x01;   /* $76DA */
                 m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -5673,11 +5665,11 @@ dispatch:
             }
             break;
 
-        case 0x30:                               /* $77A6: estocada aérea */
+        case 0x30:                               /* $77A6: aerial injection */
             if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
-                /* $77AE: `bset.b #1,$2(a0)` — a JANELA DE GOLPE (+$2 bit1),
-                 * não o bit0 (o port ligava o bit errado e a investida não
-                 * tirava vida). */
+                /* $77AE: `bset.b #1,$2(a0)` — a PUNCH WINDOW (+$2 bit1),
+                 * not bit0 (the port was setting the wrong bit and the attack
+                 * did not remove life). */
                 m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
                 m->ram[(a0 + 2) & 0xFFFF] |= 0x02;
             }
@@ -5763,7 +5755,7 @@ dispatch:
                 m->ram[0xC104] |= 0x01;
             break;
 
-        case 0x44:                               /* $7BF0: caído, espera $B4 quadros */
+        case 0x44:                               /* $7BF0: fallen, wait $B4 frames */
             if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {   /* bset #7 / bne $7C0A */
                 m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
                 ga_write16(m, a0 + 0x5E, 0x00B4);          /* $7BF8 */
@@ -5779,7 +5771,7 @@ dispatch:
             stage_player_anim_end(m, a0, 0x44);            /* $7C16 bsr $767A */
             break;
 
-        case 0x5C:                               /* $83F2: renasce depois de perder uma vida */
+        case 0x5C:                               /* $83F2: resurrects after losing a life */
             stage_player_respawn(m, a0, a2);
             break;
 
@@ -5803,7 +5795,7 @@ dispatch:
                     d3 = (s16)-d3;                          /* $7D80 */
                 }
                 if (ga_stage_bfbc(m, a0, 0, d3))            /* $7D82/$7D84 bsr $BFBC / bcc */
-                    d1 = 0;                                 /* $7D8A: parede atrás */
+                    d1 = 0;                                 /* $7D8A: wall behind */
                 ga_write32(m, a0 + 0x2C, d1);               /* $7D8C */
                 m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x40;     /* $7D90 bclr #6,$2 */
                 ga_write32(m, a0 + 0x34, 0xFFFBC000u);      /* $7D96 */
@@ -5826,8 +5818,8 @@ dispatch:
                     break;
                 }
                 if (m->ram[(a0 + 3) & 0xFFFF] & 0x20) {
-                    /* $7C3E -> $72EE: levou o golpe no ar — gravidade e
-                     * pouso (o +$3 bit5 só sai quando encosta no chão). */
+                    /* $7C3E -> $72EE: took the hit in the air — gravity and
+                     * landing (the +$3 bit5 only drops when touching the ground). */
                     stage_player_fall(m, a0);
                     break;
                 }
@@ -5841,10 +5833,10 @@ dispatch:
             }
             break;
 
-        case 0x50:                               /* $7DA4: agarrão */
-            /* Sem o atacante ($38) ou o parceiro ($3C) o original não tem o
-             * que animar; o port devolve o controle depois do timer para o
-             * jogador não ficar preso (ver docs). */
+        case 0x50:                               /* $7DA4: grab */
+            /* Without the attacker ($38) or the partner ($3C) the original has nothing to
+             * animate; the port returns control after the timer so the player doesn't
+             * get stuck (see docs). */
             m->ram[(a0 + 0x48) & 0xFFFF]--;
             if ((s8)m->ram[(a0 + 0x48) & 0xFFFF] < 0) {
                 ga_write16(m, a0 + 0x42, 0);
@@ -5854,11 +5846,11 @@ dispatch:
             m->stage_player_states_vistos |= (1u << 12);
             break;
 
-        case 0x54:                               /* $7ED6: espera pós-queda */
+        case 0x54:                               /* $7ED6: wait after drop */
             m->ram[(a0 + 0x48) & 0xFFFF]--;
             if ((s8)m->ram[(a0 + 0x48) & 0xFFFF] < 0) {
                 m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x40;
-                m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x04;   /* limpa "já levou golpe" */
+                m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x04;   /* clears "already scammed" */
                 m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x80;
                 m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x02;
                 ga_write16(m, a0 + 0x42, 0);
@@ -5871,7 +5863,7 @@ dispatch:
                 u32 a1 = stage_anim_entry(m, a0, 0x58);
                 if (stage_anim_tick(m, a0, a1)) {          /* $7F04 bsr $85BE / tst.w d2 */
                     ga_write16(m, a0 + 0x42, 0);           /* $7F0C */
-                    m->ram[(a0 + 0x46) & 0xFFFF] = 0x60;   /* $7F10: invulnerável */
+                    m->ram[(a0 + 0x46) & 0xFFFF] = 0x60;   /* $7F10: invulnerable */
                     m->ram[(a0 + 3) & 0xFFFF] |= 0x01;     /* $7F16 */
                     m->ram[(a0 + 0x48) & 0xFFFF] = 1;      /* $7F1C */
                     m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x04;    /* $7F22 bclr #2 */
@@ -5903,7 +5895,7 @@ dispatch:
             stage_anim_advance(m, a0, 0);        /* $8042: bsr $85BE */
             m->ram[(a0 + 0x40) & 0xFFFF]--;
             if (m->ram[(a0 + 0x40) & 0xFFFF] == 0) {
-                /* $8050: letreiro da fase (só o P1, ARCADE, cena 0) */
+                /* $8050: stage intro (only P1, ARCADE, scene 0) */
                 if (a0 == 0xFFD000 && !(m->ram[0xC104] & 0x86) &&   /* $8058..$8068: bits 7, 2 e 1 */
                     m->ram[0xFE2D] == 0) {
                     m->stage_banner_calls++;
@@ -5916,11 +5908,11 @@ dispatch:
             }
             break;
 
-        case 0x70:                               /* $80B2: saída do stage */
+        case 0x70:                               /* $80B2: stage exit */
             m->ram[(a0 + 3) & 0xFFFF] |= 0x01;
             if (!(m->ram[(a0 + 0x41) & 0xFFFF] & 0x40)) {
-                /* $80C2-$80E0: anda até o alvo ($5E no X, $D4 na profundidade)
-                 * com velocidade 16.16 normalizada pelo $BA4C. */
+                /* $80C2-$80E0: moves until the target ($5E in X, $D4 in depth)
+                 * with 16.16 velocity normalized by $BA4C. */
                 u32 d0 = ga_read16(m, a0 + 0x20);
                 u32 d1 = ga_read16(m, a0 + 0x1C);
                 u16 d3;
@@ -5948,9 +5940,9 @@ dispatch:
                 m->ram[(a0 + 0x41) & 0xFFFF] |= 0x40;    /* $811E */
                 stage_obj_zero_vel(m, a0);               /* $8124 bsr $8834 */
                 m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;   /* $8128 */
-                /* $812E: `cmpa.l ($d000).w,a0` — compara com o LONG em $D000
-                 * (o objeto do P1), não com o endereço $FFD000: na prática o
-                 * `beq` nunca é tomado e o bit0 de +$44 liga nos DOIS. */
+                /* $812E: `cmpa.l ($d000).w,a0` — compares with the LONG in $D000
+                 * (the P1 object), not with the address $FFD000: in practice the
+                 * `beq` is never taken and bit0 of +$44 turns on BOTH. */
                 if (a0 != ga_read32(m, 0xFFD000))
                     m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;
                 stage_anim_advance(m, a0, 4);        /* $813A */
@@ -5958,8 +5950,8 @@ dispatch:
             }
             if (m->ram[(a0 + 0x41) & 0xFFFF] & 0x10) {        /* $8140 bit4 */
                 if (!(m->ram[(a0 + 0x41) & 0xFFFF] & 0x08)) { /* $8148 */
-                    /* $81AE: caminha até o X da saída ($118 vindo da esquerda,
-                     * $138 vindo da direita) com +$8000 e liga o bit3. */
+                    /* $81AE: moves until the X of the exit ($118 coming from the left,
+                     * $138 coming from the right) with +$8000 and sets bit3. */
                     u16 d0 = 0x0118;
                     u32 d1 = 0x00008000u;
                     if (ga_read16(m, a0 + 0x1C) >= 0x0120) {
@@ -5975,7 +5967,7 @@ dispatch:
                     stage_anim_advance(m, a0, 4);
                     break;
                 }
-                /* $8150: desce até Y = $108 e fecha a fase */
+                /* $8150: descends until Y = $108 and closes the stage */
                 if (ga_read16(m, a0 + 0x18) != 0x0108) {
                     ga_write16(m, a0 + 0x18,
                                (u16)(ga_read16(m, a0 + 0x18) - 1));
@@ -5993,7 +5985,7 @@ dispatch:
                 }
                 break;
             }
-            /* $8194: ainda sem o bit4 — encara a saída e fica no lugar */
+            /* $8194: still without bit4 — faces the exit and stays in place */
             m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;
             if (ga_read16(m, a0 + 0x1C) >= 0x0120)
                 m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;
@@ -6008,7 +6000,7 @@ dispatch:
     (void)a2;
 }
 
-/* $B710: despacho do jogador (jmp pela tabela $B76C, sem B17E/B1D4). */
+/* $B710: player dispatch (jmp via table $B76C, without B17E/B1D4). */
 static void stage_obj_dispatch_player(GaMachine *m, u32 a0, u32 a2, u32 a6) {
     u8 type = m->ram[a0 & 0xFFFF];
     if (!type)
@@ -6023,34 +6015,34 @@ static void stage_obj_dispatch_player(GaMachine *m, u32 a0, u32 a2, u32 a6) {
 
 /* ------------------------------------------------------------------ */
 /* Inimigos do Stage 1 (tabela $B76C): handlers $E2FA..$E422 e a AI    */
-/* compartilhada $E4E6-$F562 (família 1) para os tipos $31..$3E.       */
+/* shared $E4E6-$F562 (family 1) for types $31..$3E.       */
 /*                                                                     */
-/* O init (campos +$64/$66/$67/$4C e o rodapé $E45C) é fiel à ROM; a   */
-/* AI de quadro é uma transliteração PARCIAL: os estados $00/$04 do    */
-/* despacho $E4A6 usam os helpers fiéis ($D0CC/$C56C/$C974/$CA0A/$CA44) */
-/* e os demais caem de volta no estado $04 (pendentes, registrados em  */
-/* `stage_enemy_pending`). Ver docs/DESCOMPILACAO.md §3.               */
+/* The init (fields +$64/$66/$67/$4C and the footer $E45C) is faithful to the ROM; the   */
+/* frame AI is a PARTIAL transliteration: the $00/$04 states of the    */
+/* dispatch $E4A6 use the faithful helpers ($D0CC/$C56C/$C974/$CA0A/$CA44) */
+/* and the others fall back to state $04 (pending, registered in  */
+/* `stage_enemy_pending`). See docs/DESCOMPILACAO.md §3.               */
 /* ------------------------------------------------------------------ */
 
-/* $D0CC: no BEGINNER ($C104 bit2) o campo +$64 é dividido por 2. */
+/* $D0CC: in BEGINNER ($C104 bit2) the field +$64 is divided by 2. */
 static void enemy_d0cc(GaMachine *m, u32 a0) {
     if (m->ram[0xC104] & 0x04)
         m->ram[(a0 + 0x64) & 0xFFFF] >>= 1;
 }
 
-/* $D0E0: no BEGINNER, sobrescreve +$64 com d0. */
+/* $D0E0: in BEGINNER, overwrites +$64 with d0. */
 static void enemy_d0e0(GaMachine *m, u32 a0, u8 d0) {
     if (m->ram[0xC104] & 0x02)
         m->ram[(a0 + 0x64) & 0xFFFF] = d0;
 }
 
-/* $D06C: +$8 = word da tabela de bancos de sprite POR SLOT. O `lea
- * $8(pc,d0.w)` do original (PC = word de extensão = $D078, +8) aponta para a
- * tabela na PRÓPRIA ROM em $D080: { $04C0, $04E0, $0500, $0520 } — a base de
- * tiles da VRAM de cada um dos 4 slots de inimigo ($9800/$9C00/$A000/$A400).
- * O port lia $FFD080 (RAM do P2, zerada), deixava +$8 = 0 e o sprite do
- * inimigo apontava para tiles vazios: o inimigo existia e andava, mas não
- * aparecia. */
+/* $D06C: +$8 = word of the sprite bank table PER SLOT. The `lea
+ * $8(pc,d0.w)` of the original (PC = extension word = $D078, +8) points to the
+ * table in the OWN ROM at $D080: { $04C0, $04E0, $0500, $0520 } — the base of
+ * tiles in the VRAM of each of the 4 enemy slots ($9800/$9C00/$A000/$A400).
+ * The port read $FFD080 (P2 RAM, zeroed), left +$8 = 0 and the enemy sprite
+ * pointed to empty tiles: the enemy existed and moved, but did not
+ * appear. */
 static void enemy_d06c(GaMachine *m, u32 a0) {
     u32 d0 = (a0 - 0xFFD100u) & 0xFFFF;
     u32 a1 = 0x0000D080u + ((d0 >> 6) & 0xFFFF);
@@ -6058,8 +6050,8 @@ static void enemy_d06c(GaMachine *m, u32 a0) {
 }
 
 /* $375E: soma pontos. THE DUEL ($C104 bit1): $FE6C += d7.b ($37BA).
- * Arcade: valor = d7.b × $37B2[$FE2C] ($379E, mulu.w; tabela 10 15 20 25
- * 30 30 35 35); d7 bit15 → P1 ($FE74, se $C105 bit1), bit14 → P2 ($FE78, se
+ * Arcade: value = d7.b × $37B2[$FE2C] ($379E, mulu.w; table 10 15 20 25
+ * 30 30 35 35); d7 bit15 → P1 ($FE74, if $C105 bit1), bit14 → P2 ($FE78, if
  * $C105 bit4). */
 static void ga_score_add(GaMachine *m, u16 d7) {
     u16 d6;
@@ -6075,19 +6067,19 @@ static void ga_score_add(GaMachine *m, u16 d7) {
         ga_write16(m, 0xFFFE78, (u16)(ga_read16(m, 0xFFFE78) + d6));   /* $3794 */
 }
 
-/* $D088: pontos para quem matou (a1): +$8000 = P1, +$4000 = P2. O cmpa.l é
- * contra $FFFFD000 (lea .w); o port guarda $00FFD000 — 24 bits contam. */
+/* $D088: points for who killed (a1): +$8000 = P1, +$4000 = P2. The cmpa.l is
+ * against $FFFFD000 (lea .w); the port saves $00FFD000 — 24 bits count. */
 static u16 enemy_d088(GaMachine *m, u32 a1, u16 d7) {
     u16 d0 = ((a1 & 0xFFFFFFu) == 0xFFD000u) ? 0x8000 : 0x4000;   /* $D088..$D094 */
     (void)m;
     return (u16)(d7 + d0);                                     /* $D098 add.w */
 }
 
-/* $D104 (morto pelo jogador a1 = +$58 → $D088) e $D112 (caiu no buraco ou
- * saiu → $D0A0: d7*2 + $C000, pontos aos dois): decrementam $C26C, somam
- * pontos ($375E) e matam o objeto ($B41C). A ROM só grava o byte baixo de d7
- * (move.b #imm,d7); o byte alto da palavra é o que sobrou — medido 0 nas
- * provas (d7 = $0001 no atrativo). */
+/* $D104 (killed by player a1 = +$58 → $D088) and $D112 (fell into the hole or
+ * exited → $D0A0: d7*2 + $C000, points to both): decrement $C26C, add
+ * points ($375E) and kill the object ($B41C). The ROM only writes the low byte
+ * of d7 (move.b #imm,d7); the high byte of the word is what remains — measured
+ * as 0 in tests (d7 = $0001 on the attract mode). */
 static void enemy_kill_slot(GaMachine *m, u32 a0, int por_jogador, u8 d7b) {
     u16 d7 = d7b;
     ga_write16(m, 0xFFC26C, (u16)(ga_read16(m, 0xFFC26C) - 1));   /* subq.w #1,$C26C */
@@ -6110,8 +6102,8 @@ static void enemy_d0ee(GaMachine *m, u8 d3) {
 
 static int enemy_ccce_out(GaMachine *m, u32 a0);
 
-/* $C8C6: zera a velocidade de profundidade quando o objeto está "preso" ao
- * cenário (+$48 bit5/bit1) — exceto os tipos montados $CD/$CE/$CF. */
+/* $C8C6: sets depth velocity to zero when the object is "stuck" to
+ * the scene (+$48 bit5/bit1) — except for mounted types $CD/$CE/$CF. */
 static void enemy_c8c6(GaMachine *m, u32 a0) {
     u8 t = m->ram[a0 & 0xFFFF];
     if (t == 0xCD || t == 0xCE || t == 0xCF)
@@ -6121,10 +6113,10 @@ static void enemy_c8c6(GaMachine *m, u32 a0) {
         ga_write32(m, a0 + 0x30, 0);
 }
 
-/* Beirada do $C56C ($C6CC..$C6E6 e equivalentes): com o chão à frente mais
- * ALTO (d7 < +$24) o inimigo ou "sobe" na beirada pequena (grava +$5E e liga
- * +$46 bit7) ou desiste do passo. `hard` = ramo do $C6EA/$C852/$C896 (zera
- * +$2C, força +$30 = $8000 e chama o $C8C6); devolve 1 quando ligou o bit7. */
+/* Edge of $C56C ($C6CC..$C6E6 and equivalents): with the floor ahead higher
+ * (d7 < +$24) the enemy either "climbs" the small edge (writes +$5E and sets
+ * +$46 bit7) or gives up the step. `hard` = branch of $C6EA/$C852/$C896 (zeros
+ * +$2C, forces +$30 = $8000 and calls $C8C6); returns 1 when bit7 is set. */
 static int enemy_c56c_ledge(GaMachine *m, u32 a0, u16 d7, u16 h, int hard) {
     u8 *f46 = &m->ram[(a0 + 0x46) & 0xFFFF];
 
@@ -6143,12 +6135,12 @@ static int enemy_c56c_ledge(GaMachine *m, u32 a0, u16 d7, u16 h, int hard) {
     return 0;
 }
 
-/* $C5BC..$C8C4: cauda do $C56C por direção (0 = cima, 1 = cima-direita,
- * 2 = direita, 3 = baixo-direita, 4 = baixo, 5 = baixo-esquerda, 6 = esquerda,
- * 7 = cima-esquerda). Grampeia o passo de profundidade no chão À FRENTE:
- * zera +$30 quando o bloco adiante é mais alto (d7 < +$24) — é o que prende o
- * inimigo na faixa andável. Sem esta cauda o inimigo anda para fora da faixa,
- * o $C974 acha o chão abaixo e a gravidade o derruba ("inimigo cai"). */
+/* $C5BC..$C8C4: tail of $C56C per direction (0 = top, 1 = top-right,
+ * 2 = right, 3 = bottom-right, 4 = bottom, 5 = bottom-left, 6 = left,
+ * 7 = top-left). It pins the depth step on the floor IN FRONT:
+ * zeros +$30 when the block ahead is higher (d7 < +$24) — this is what keeps the
+ * enemy within the walkable strip. Without this tail the enemy walks outside the strip,
+ * the $C974 finds the floor below and gravity drops it ("enemy falls"). */
 static void enemy_c56c_dir(GaMachine *m, u32 a0) {
     u8 dir = (u8)(m->ram[(a0 + 0x46) & 0xFFFF] & 0x07);
     u16 h = ga_read16(m, a0 + 0x24);
@@ -6210,9 +6202,9 @@ static void enemy_c56c_dir(GaMachine *m, u32 a0) {
     }
 }
 
-/* $C56C: velocidades de caminhada da tabela $C5DE (8 direções x $66),
- * com o clamp de X do $CCCE (fora de $70..$1D0 a velocidade é multiplicada
- * por 8 para voltar ao mapa) e a cauda por direção ($C5BC). */
+/* $C56C: walking speeds from the $C5DE table (8 directions x $66),
+ * with the X clamp of $CCCE (out of $70..$1D0 the speed is multiplied
+ * by 8 to return to the map) and the tail per direction ($C5BC). */
 static void enemy_c56c(GaMachine *m, u32 a0) {
     u8 f = m->ram[(a0 + 0x46) & 0xFFFF];
     if (!(f & 0x08)) {
@@ -6239,10 +6231,10 @@ static void enemy_c974(GaMachine *m, u32 a0) {
     u16 d7 = ga_stage_bfd6(m, a0, 0, -2, NULL, NULL, NULL);
     u16 d0 = ga_read16(m, a0 + 0x24);
     if (d7 > 0x200 && d7 <= d0) {
-        /* $C990: `cmpi.w #$0,$34(a0)` — o original compara a PALAVRA alta do
-         * 16.16 (não o long todo): com o long, velocidades < 1.0 (ex.: o
-         * $2EE0 do primeiro passo de gravidade) grudariam o objeto no chão
-         * um quadro antes. */
+        /* $C990: `cmpi.w #$0,$34(a0)` — the original compares the HIGH WORD of
+         * the 16.16 (not the whole long): with the long, speeds < 1.0 (e.g.,
+         * the $2EE0 from the first gravity step) would stick the object to
+         * the ground a frame earlier. */
         if ((u16)(ga_read32(m, a0 + 0x34) >> 16) != 0) {
             ga_write16(m, a0 + 0x24, d7);
             ga_write16(m, a0 + 0x18,
@@ -6261,8 +6253,8 @@ static void enemy_c974(GaMachine *m, u32 a0) {
     }
 }
 
-/* $CA0A: integra o inimigo (+$34/+$30/+$2C) e aplica a parede. Com +$49
- * bit0 ligado, o passo de X passa pela faixa do $CC5E (e para se sair). */
+/* $CA0A: integrates the enemy (+$34/+$30/+$2C) and applies the wall. With +$49
+ * bit0 set, the X step passes through the $CC5E strip (and exits). */
 static int enemy_cc5e_out(GaMachine *m, s16 d0);
 static void enemy_ca0a(GaMachine *m, u32 a0) {
     u32 d0 = ga_read32(m, a0 + 0x34);
@@ -6281,10 +6273,10 @@ static void enemy_ca0a(GaMachine *m, u32 a0) {
                ga_read32(m, a0 + 0x2C));
 }
 
-/* $CA44/$CA96: vira o inimigo para o alvo e troca o estado de ação. A
- * comparação do original é com o valor MASCARADO (`andi #$7F`), senão o
- * bit7 da ação (inicializada) seria apagado todo quadro e o $F5E4/$F620
- * reiniciaria a animação em vez de integrar/andar. */
+/* $CA44/$CA96: turns the enemy towards the target and swaps the action state. The
+ * comparison with the original is against the MASKED value (`andi #$7F`),
+ * otherwise the action bit7 (initialized) would be cleared every frame and
+ * $F5E4/$F620 would restart the animation instead of integrating/walking. */
 static void enemy_ca44(GaMachine *m, u32 a0, u32 a1, u8 idle, u8 walk) {
     if ((s16)ga_read16(m, a0 + 0x1C) > (s16)ga_read16(m, a1 + 0x1C))
         m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;
@@ -6300,7 +6292,7 @@ static void enemy_ca44(GaMachine *m, u32 a0, u32 a1, u8 idle, u8 walk) {
     }
 }
 
-/* $E2FA..$E422: rodapé comum ($E45C) + $D06C. */
+/* $E2FA..$E422: common footer ($E45C) + $D06C. */
 static void enemy_init_common(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x74, 0x00069340u);
     ga_write32(m, a0 + 0x6C, 0x00040252u);
@@ -6313,11 +6305,11 @@ static void enemy_init_common(GaMachine *m, u32 a0) {
     enemy_d06c(m, a0);
 }
 
-/* $F526: rodapé dos tipos $38..$3E — a arte é OUTRA ($6D772 -> VRAM,
- * tabela de stream $6D5E0, tabela de animação $71F72, +$5C = 2). O port
- * usava o rodapé $E45C para todos os tipos: os inimigos $38..$3E apareciam
- * com os quadros/arte da família $31..$37 e a animação lia a tabela errada
- * (quadros de um banco que não era o carregado -> tiles errados). */
+/* $F526: footer for types $38..$3E — the art is DIFFERENT ($6D772 -> VRAM,
+ * stream table $6D5E0, animation table $71F72, +$5C = 2). The port
+ * used the footer $E45C for all types: enemies $38..$3E appeared
+ * with frames/art from family $31..$37 and the animation read the wrong table
+ * (frames from a bank that wasn't loaded -> wrong tiles). */
 static void enemy_init_common_f5(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x74, 0x0006D772u);
     ga_write32(m, a0 + 0x6C, 0x00040252u);
@@ -6330,9 +6322,9 @@ static void enemy_init_common_f5(GaMachine *m, u32 a0) {
     enemy_d06c(m, a0);
 }
 
-/* $10CFE: init do tipo $46 — entra na AI compartilhada $E4A6 já no estado
- * $34 (ou $3C no BEGINNER), com a arte $790D2/$7A08E cuja fonte é a RAM
- * $FF8000 (o chefe carregado pelo $123E da cena) e +$5C = 4. */
+/* $10CFE: init of type $46 — enters shared AI $E4A6 already in state
+ * $34 (or $3C in BEGINNER), with art $790D2/$7A08E whose source is RAM
+ * $FF8000 (the boss loaded by $123E of the scene) and +$5C = 4. */
 static void enemy_init_46(GaMachine *m, u32 a0, u8 type) {
     if (type == 0x45) {                              /* $10CD6 (tipo $45) */
         ga_write8(m, a0 + 0x64, 0x20);               /* $10CE0 */
@@ -6362,7 +6354,7 @@ static void enemy_init_46(GaMachine *m, u32 a0, u8 type) {
     enemy_d06c(m, a0);                               /* $10D72 bra $D06C */
 }
 
-/* Handler de init do inimigo: type é o índice da tabela $B76C ($31..$3E). */
+/* Enemy init handler: type is the index of the $B76C table ($31..$3E). */
 static void enemy_init(GaMachine *m, u32 a0, u8 type) {
     u8 d0e = 0;
     u8 st = 4;
@@ -6424,19 +6416,18 @@ static void enemy_init(GaMachine *m, u32 a0, u8 type) {
     if (d0e) enemy_d0e0(m, a0, d0e);
     ga_write8(m, a0 + 0x4C, st);
     if (type >= 0x38)
-        enemy_init_common_f5(m, a0);         /* $F526: arte própria */
+        enemy_init_common_f5(m, a0);         /* $F526: own artwork */
     else
         enemy_init_common(m, a0);            /* $E45C */
 }
 
 /* ------------------------------------------------------------------ */
 /* Helpers da AI: caixa de golpe ($BBF8/$BC42), alvo ($C416/$C4DE),    */
-/* animação ($D0AE/$D0BA com o banco do $C17B) e garras ($D14C/$D1A0). */
+/* animation ($D0AE/$D0BA with the $C17B seat) and talons ($D14C/$D1A0). */
 /* ------------------------------------------------------------------ */
 
-/* $BBF8: caixa do atacante a0 (índice d0) contra o buffer de caixas do
- * defensor em `box` (a3-$180 no golpe normal, a3-$178 no choque do $BD42).
- * Devolve 1 (carry) no acerto. */
+/* $BBF8: attacker's box a0 (index d0) against the defender's box buffer in `box` (a3-$180 in normal hit, a3-$178 in $BD42 crash).
+ * Returns 1 (carry) on hit. */
 static int enemy_attack_box(GaMachine *m, u32 a0, u32 a3, u32 box, u16 d0) {
     s16 dx = (s16)(ga_read16(m, a3 + 0x20) - ga_read16(m, a0 + 0x20));
     u32 a2 = box, a1;
@@ -6462,15 +6453,15 @@ static int enemy_attack_box(GaMachine *m, u32 a0, u32 a3, u32 box, u16 d0) {
 }
 
 
-/* $BC5C: golpe do inimigo a0 no jogador a3. Aplica o dano em a3 (+$3 bit6
- * = "levou golpe", +$38 = atacante) e devolve 1 quando acerta.
+/* $BC5C: enemy hit a0 on player a3. Applies damage to a3 (+$3 bit6
+ * = "took hit", +$38 = attacker) and returns 1 on success.
  *
- * ATENÇÃO: o $BC5C também é o caminho do golpe DO JOGADOR no inimigo — a
- * janela de golpe do defensor (+$2 bit1) com a caixa de ataque dele
- * (a3-$178, montada pelo $BE78 durante a animação) sobre a caixa de corpo
- * do atacante (a0[+4] na tabela a0[+$6C]) marca o ATACANTE como atingido
- * ($BD42: +$3 bit6) e fecha a janela. Sem essa metade o golpe do jogador
- * acertava a caixa ($BB3E acha o alvo) mas não tirava vida. */
+ * ATTENTION: $BC5C is also the path for the PLAYER'S hit on the enemy — the
+ * defender's hit window (+$2 bit1) with his attack box
+ * (a3-$178, built by $BE78 during the animation) over the attacker's body
+ * box (a0[+4] in table a0[+$6C]) marks the ATTACKER as hit
+ * ($BD42: +$3 bit6) and closes the window. Without this half, the player's
+ * hit would find the box ($BB3E finds target) but not deal damage. */
 static int enemy_hit_one_tol(GaMachine *m, u32 a0, u32 a3, u16 tol) {
     u16 d1;
 
@@ -6478,7 +6469,7 @@ static int enemy_hit_one_tol(GaMachine *m, u32 a0, u32 a3, u16 tol) {
     d1 = (u16)((s16)ga_read16(m, a3 + 0x20) - (s16)ga_read16(m, a0 + 0x20));
     if (d1 & 0x8000) d1 = (u16)-(s16)d1;
     if (d1 >= tol) return 0;
-    if (m->ram[(a3 + 2) & 0xFFFF] & 0x08) return 0;   /* invulnerável */
+    if (m->ram[(a3 + 2) & 0xFFFF] & 0x08) return 0;   /* invulnerable */
     if (m->ram[(a3 + 2) & 0xFFFF] & 0x02) {           /* defensor bloqueando */
         if (m->ram[(a0 + 3) & 0xFFFF] & 0x01) return 0;
         if (enemy_attack_box(m, a0, a3, a3 - 0x178,
@@ -6503,10 +6494,10 @@ static int enemy_hit_one_tol(GaMachine *m, u32 a0, u32 a3, u16 tol) {
     ga_write32(m, a3 + 0x38, a0);                     /* $BD0C */
     ga_write32(m, a0 + 0x38, a3);                     /* $BD10 */
     m->ram[(a3 + 2) & 0xFFFF] &= (u8)~0x02;           /* $BD14 */
-    /* $BD1A/$BD20 do cartucho ORIGINAL: o atacante marca "acertou" (+$3 bit7,
-     * que o $D14C usa para fechar a janela de golpe) e o alvo "levou golpe".
-     * O dump antigo do projeto (trainer, CRC 9A995D1A) trocava isto por um
-     * `bra.b` que pulava as duas marcações (invencibilidade). */
+    /* $BD1A/$BD20 of the ORIGINAL cartridge: the attacker marks "hit" (+$3 bit7,
+     * which $D14C uses to close the hit window) and the target "took a hit".
+     * The old project dump (trainer, CRC 9A995D1A) replaced this with a
+     * `bra.b` that skips both marks (invincibility). */
     m->ram[(a0 + 3) & 0xFFFF] |= 0x80;                /* $BD1A bset #7,$3(a0) */
     m->ram[(a3 + 3) & 0xFFFF] |= 0x40;                /* $BD20 bset #6,$3(a3) */
     if (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01)
@@ -6516,35 +6507,34 @@ static int enemy_hit_one_tol(GaMachine *m, u32 a0, u32 a3, u16 tol) {
     return 1;
 }
 
-/* $BC5C com a tolerância d2 = 8 do $BC42. */
+/* $BC5C with d2 tolerance of 8 for $BC42. */
 static int enemy_hit_one(GaMachine *m, u32 a0, u32 a3) {
     return enemy_hit_one_tol(m, a0, a3, 8);
 }
 
-/* $BC42: testa P1 ($D000) e P2 ($D080) com o alcance de profundidade d2=8. */
+/* $BC42: tests P1 ($D000) and P2 ($D080) with depth range d2=8. */
 static void enemy_hit_players(GaMachine *m, u32 a0) {
     enemy_hit_one(m, a0, 0xFFD000u);
     enemy_hit_one(m, a0, 0xFFD080u);
 }
 
-/* $BC44: como o $BC42 mas com d2 = $10 (usado pelo tipo $1E). */
+/* $BC44: like $BC42 but with d2 = $10 (used by type $1E). */
 static void enemy_hit_players_tol16(GaMachine *m, u32 a0) {
     enemy_hit_one_tol(m, a0, 0xFFD000u, 0x10);
     enemy_hit_one_tol(m, a0, 0xFFD080u, 0x10);
 }
 
-/* $CDD4: direção de 8 vias com zonas mortas de profundidade ($10/$20).
- * Devolve o código $8..$F (e $C quando o alvo já está ferido) para os bits
- * 0-3 de +$46; usa +$48 bit2 (a flag "rota alternativa") e +$43 do alvo.
- * `d0` = profundidade do alvo, `d1` = X do alvo, `d2` = profundidade do
- * objeto, `d3` = X do objeto, `d6` = X do alvo sem o deslocamento do $CD40. */
+/* $CDD4: 8-way direction with depth dead zones ($10/$20).
+ * Returns code $8..$F (and $C when the target is already wounded) for bits
+ * 0-3 of +$46; uses +$48 bit2 (the "alternative route" flag) and +$43 of the target.
+ * `d0` = target depth, `d1` = target X, `d2` = object depth, `d3` = object X, `d6` = target X without the $CD40 offset. */
 static u8 enemy_dir8_core(GaMachine *m, u32 a0, u32 a1, u16 d0, u16 d1,
                           u16 d2, u16 d3, u16 d6) {
     u16 d4;
     int bit2 = (m->ram[(a0 + 0x48) & 0xFFFF] & 0x04) != 0;
 
     d4 = (u16)(d0 - 0x10);
-    if ((s16)(d4 - d2) >= 0) goto l_ced8;      /* alvo bem mais fundo */
+    if ((s16)(d4 - d2) >= 0) goto l_ced8;      /* target much deeper */
     d4 = (u16)(d4 + 0x20);
     if ((s16)(d4 - d2) <= 0) goto l_cf20;      /* alvo bem mais raso */
     d4 = (u16)(d1 - 9);
@@ -6621,14 +6611,14 @@ static u8 enemy_dir8(GaMachine *m, u32 a0, u32 a1) {
                            ga_read16(m, a0 + 0x1C), ga_read16(m, a1 + 0x1C));
 }
 
-/* $CDB2: escreve a direção de $CDD4 nos bits 0-3 de +$46. */
+/* $CDB2: writes the direction of $CDD4 in bits 0-3 of +$46. */
 static void enemy_cdb2(GaMachine *m, u32 a0, u32 a1) {
     u8 d5 = enemy_dir8(m, a0, a1);
     m->ram[(a0 + 0x46) & 0xFFFF] =
         (u8)((m->ram[(a0 + 0x46) & 0xFFFF] & 0xF0) | d5);
 }
 
-/* $CD40: vira para a1 somando o deslocamento de X da tabela $CD92 (índice
+/* $CD40: rotates to a1 by adding the X displacement from table $CD92 (index
  * +$5C*4 + (bit2 ? 2 : 0)). */
 static void enemy_cd40(GaMachine *m, u32 a0, u32 a1) {
     u32 d0 = (m->ram[(a0 + 0x48) & 0xFFFF] & 0x04) ? 2u : 0u;
@@ -6648,7 +6638,7 @@ static void enemy_cd40(GaMachine *m, u32 a0, u32 a1) {
     }
 }
 
-/* $C4BA: distância² (profundidade, X) entre a0 e a1. */
+/* $C4BA: distance² (depth, X) between a0 and a1. */
 static u32 enemy_dist2(GaMachine *m, u32 a0, u32 a1) {
     s16 dx = (s16)(ga_read16(m, a0 + 0x20) - ga_read16(m, a1 + 0x20));
     s16 dy = (s16)(ga_read16(m, a0 + 0x1C) - ga_read16(m, a1 + 0x1C));
@@ -6657,9 +6647,9 @@ static u32 enemy_dist2(GaMachine *m, u32 a0, u32 a1) {
     return (u32)(dx * dx) + (u32)(dy * dy);
 }
 
-/* $C4DE: direção diagonal para o alvo a1 (só $9/$B/$D/$F), alternada pelo
- * bit 0 de +$50 (que o $C478 incrementa a cada troca). Não é o $CDD4 (8
- * vias com zonas mortas) — o port antigo usava aquele aqui. */
+/* $C4DE: diagonal direction to target a1 (only $9/$B/$D/$F), alternated by
+ * bit 0 of +$50 (which $C478 increments on each swap). It is not $CDD4 (8
+ * paths with dead zones) — the old port used that one here. */
 static u8 enemy_c4de(GaMachine *m, u32 a0, u32 a1) {
     s16 d1 = (s16)ga_read16(m, a1 + 0x1C), d0 = (s16)ga_read16(m, a1 + 0x20);
     s16 d3 = (s16)ga_read16(m, a0 + 0x1C), d2 = (s16)ga_read16(m, a0 + 0x20);
@@ -6674,10 +6664,10 @@ static u8 enemy_c4de(GaMachine *m, u32 a0, u32 a1) {
     return alt ? 0x0B : 0x0F;                      /* $C530..$C53C */
 }
 
-/* $C416: escolhe o alvo e guarda em +$58; também arma o cooldown ($56/$51)
- * e a direção ($C4DE). O original compara as distâncias com `blt` e fica com
- * o jogador MAIS LONGE quando os dois estão vivos (comportamento do console:
- * evita que todos os inimigos se agrupem no mesmo jogador). */
+/* $C416: chooses the target and stores it in +$58; also arms the cooldown ($56/$51)
+ * and the direction ($C4DE). The original compares distances with `blt` and keeps
+ * the FARTHEST player when both are alive (console behavior:
+ * prevents all enemies from clustering on the same player). */
 static int enemy_find_target(GaMachine *m, u32 a0) {
     u32 a1;
 
@@ -6695,16 +6685,16 @@ static int enemy_find_target(GaMachine *m, u32 a0) {
         ga_write32(m, a0 + 0x58, 0);               /* $C42A */
         return 0;
     }
-    /* $C456/$C45A: cmpa.l. A ROM guarda o ponteiro como $FFFFDxxx (lea .w) e
-     * o port como $00FFDxxx; no 68000 o byte alto do endereço não conta. */
+    /* $C456/$C45A: cmpa.l. The ROM stores the pointer as $FFFFDxxx (lea .w) and
+     * the port as $00FFDxxx; on the 68000 the high byte of the address does not count. */
     if ((ga_read32(m, a0 + 0x58) & 0xFFFFFFu) != (a1 & 0xFFFFFFu)) {
         ga_write32(m, a0 + 0x58, a1);              /* $C45E: trocou de alvo */
     } else {
         u8 v56 = m->ram[(a0 + 0x56) & 0xFFFF];
         m->ram[(a0 + 0x56) & 0xFFFF] = (u8)(v56 - 1);   /* $C464 subq.b */
-        if (v56 != 0) {                            /* $C468 bcs: só estoura do 0 */
-            /* $C46A subq.b #1,$51 / bcs $C472 (d5 = 0) / $C470 rts: nos dois
-             * casos sai SEM escolher de novo (o d5 não é usado por ninguém). */
+        if (v56 != 0) {                            /* $C468 bcs: only explodes from 0 */
+            /* $C46A subq.b #1,$51 / bcs $C472 (d5 = 0) / $C470 rts: in both
+             * cases we exit WITHOUT choosing again (d5 is not used by anyone). */
             m->ram[(a0 + 0x51) & 0xFFFF]--;
             return 1;
         }
@@ -6713,10 +6703,10 @@ static int enemy_find_target(GaMachine *m, u32 a0) {
     m->ram[(a0 + 0x46) & 0xFFFF] =                 /* $C47E andi.b #$F0 / $C484 or.b d5 */
         (u8)((m->ram[(a0 + 0x46) & 0xFFFF] & 0xF0) | enemy_c4de(m, a0, a1));
     {
-        /* $C488..$C4A4: d0 = nibble alto do $C17B; +$51 = tabela $C4AA[d0];
-         * +$56 = d0*2 + (tipo AND ROM[$7F])*2. O `and.b $7f.w,d1` lê a ROM no
-         * endereço $7F (= $2C, último byte do vetor de nível 7) — não é o
-         * imediato #$7F. Aritmética de byte. */
+        /* $C488..$C4A4: d0 = high nibble of $C17B; +$51 = table $C4AA[d0];
+         * +$56 = d0*2 + (type AND ROM[$7F])*2. The `and.b $7f.w,d1` reads the ROM at
+         * address $7F (= $2C, last byte of level 7 vector) — not the immediate #$7F.
+         * Byte arithmetic. */
         u8 d0 = (u8)(m->ram[0xC17B] >> 4);
         u8 d1 = (u8)(m->ram[a0 & 0xFFFF] & ga_read8(m, 0x00007F));
         m->ram[(a0 + 0x51) & 0xFFFF] = ga_read8(m, 0xC4AAu + d0);   /* $C490/$C494 */
@@ -6727,13 +6717,13 @@ static int enemy_find_target(GaMachine *m, u32 a0) {
     return 1;
 }
 
-/* $86A4/$86B2: só o banco ativo ($C17B bit0 x bit9 do endereço) atualiza +$A. */
+/* $86A4/$86B2: only the active bank ($C17B bit0 x bit9 of the address) updates +$A. */
 static int enemy_anim_bank_ok(GaMachine *m, u32 a0) {
     int bit9 = (a0 & 0x200u) != 0;
     return bit9 == (int)(m->ram[0xC17B] & 1u);
 }
 
-/* $D0AE -> $86CE: reinicia a animação d0 (com o banco do $C17B). */
+/* $D0AE -> $86CE: restarts the d0 animation (with the $C17B bank). */
 static void enemy_anim_set(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
     m->ram[(a0 + 0x14) & 0xFFFF] = 0;
@@ -6751,12 +6741,12 @@ static void enemy_anim_set(GaMachine *m, u32 a0, u16 d0) {
     ga_write32(m, a0 + 0x0A, a1);
 }
 
-/* $D0BA -> $8678: avança a animação d0 do inimigo. Diferente do $85BE do
- * jogador: recarrega +$16 de +$15 ($8684) e o teste de banco ($86A6, $C17B
- * bit0 x bit9 do endereço) vem DEPOIS do avanço — o contador (+$16) e o quadro
- * (+$14) andam TODO quadro; o banco só decide se +$71/+$A são atualizados.
- * (O port antigo saía antes de tudo: a animação andava na metade da
- * velocidade.) */
+/* $D0BA -> $8678: advances the animation d0 of the enemy. Unlike the $85BE of
+ * the player: reloads +$16 of +$15 ($8684) and the bank test ($86A6, $C17B
+ * bit0 x bit9 of the address) comes AFTER the advance — the counter (+$16) and the frame
+ * (+$14) advance EVERY frame; the bank only decides if +$71/+$A are updated.
+ * (The old port exited before everything: the animation moved at half the
+ * speed.) */
 static void enemy_anim_adv(GaMachine *m, u32 a0, u16 d0) {
     u32 a1 = stage_anim_entry(m, a0, d0);              /* $8678 bsr $8716 */
     u8 *f14 = &m->ram[(a0 + 0x14) & 0xFFFF];
@@ -6777,7 +6767,7 @@ static void enemy_anim_adv(GaMachine *m, u32 a0, u16 d0) {
     ga_write32(m, a0 + 0x0A, a1);                      /* $86C8 */
 }
 
-/* $D0B4 -> $86D2: reposiciona a animação d0 no quadro atual (+$14). */
+/* $D0B4 -> $86D2: repositions the animation d0 in the current frame (+$14). */
 static void enemy_anim_set_frame(GaMachine *m, u32 a0, u16 d0) {
     u32 a1;
     ga_write16(m, a0 + 0x72, 0xFFFF);
@@ -6795,15 +6785,15 @@ static void enemy_anim_set_frame(GaMachine *m, u32 a0, u16 d0) {
     ga_write32(m, a0 + 0x0A, a1);
 }
 
-/* $D1A0: devolve 1 se o alvo (+$58) está vivo. */
+/* $D1A0: returns 1 if the target (+$58) is alive. */
 static int enemy_target_alive(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x58);
     u32 a2 = (a1 == 0xFFD000u) ? 0xFFFE7Eu : 0xFFFE8Eu;
     return m->ram[a2 & 0xFFFF] != 0;
 }
 
-/* $D14C: liga a janela de golpe (+$2 bit1) quando a animação chega no quadro
- * 2; com o alvo já ferido ($3 bit7), fecha a janela e marca +$4E bit5. */
+/* $D14C: triggers the window abruptly (+$2 bit1) when the animation reaches frame
+ * 2; with the target already wounded ($3 bit7), closes the window and marks +$4E bit5. */
 static void enemy_d14c(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x20) return;
     if (m->ram[(a0 + 0x14) & 0xFFFF] != 2) return;
@@ -6815,8 +6805,8 @@ static void enemy_d14c(GaMachine *m, u32 a0) {
     }
 }
 
-/* $D17A: como o $D14C mas sem exigir o quadro 2 (usado pelos golpes aéreos
- * do tipo $3F). */
+/* $D17A: like $D14C but without requiring frame 2 (used by aerial attacks
+ * of type $3F). */
 static void enemy_d17a(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x20) return;
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x80) {
@@ -6827,8 +6817,8 @@ static void enemy_d17a(GaMachine *m, u32 a0) {
     }
 }
 
-/* $D11E: janela de golpe no quadro 1 (o $D14C é o do quadro 2; usado pelo
- * tipo $3F). */
+/* $D11E: pop-up window in frame 1 (the $D14C is for frame 2; used by
+ * type $3F). */
 static void enemy_d11e(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x20) return;
     if (m->ram[(a0 + 0x14) & 0xFFFF] != 1) return;
@@ -6840,7 +6830,7 @@ static void enemy_d11e(GaMachine *m, u32 a0) {
     }
 }
 
-/* $CAE8: escala a duração da animação (+$15) pela dificuldade (+$67). */
+/* $CAE8: scales the animation duration (+$15) by the difficulty (+$67). */
 static void enemy_cae8(GaMachine *m, u32 a0) {
     u16 d0 = m->ram[(a0 + 0x15) & 0xFFFF];
     u8 d = m->ram[(a0 + 0x67) & 0xFFFF];
@@ -6855,7 +6845,7 @@ static void enemy_cae8(GaMachine *m, u32 a0) {
 /* $CCB2/$CCCE/$CC5E/$CB08/$BBC6/$C542/$C912/$C9D4/$CA96/$CD1E         */
 /* ------------------------------------------------------------------ */
 
-/* $D052: d5 = x(a1) - x(a0), invertido quando +$48 bit2 (lado escolhido). */
+/* $D052: d5 = x(a1) - x(a0), inverted when +$48 bit2 (selected side). */
 static s16 enemy_d052(GaMachine *m, u32 a0, u32 a1) {
     s16 d5 = (s16)ga_read16(m, a1 + 0x1C);
     s16 d6 = (s16)ga_read16(m, a0 + 0x1C);
@@ -6864,8 +6854,8 @@ static s16 enemy_d052(GaMachine *m, u32 a0, u32 a1) {
     return (s16)(d5 - d6);
 }
 
-/* $CC08: trava de alvo — se este objeto é mirado por $D400/$D480 (via
- * $C800/$C83C) e a unidade tem +$49 bit7, liga +$48 bit0 e +$49 bit6/5. */
+/* $CC08: target lock — if this object is aimed at by $D400/$D480 (via
+ * $C800/$C83C) and the unit has +$49 bit7, set +$48 bit0 and +$49 bit6/5. */
 static void enemy_cc08(GaMachine *m, u32 a0) {
     if (ga_read32(m, 0xFFC800) == a0 &&
         (m->ram[0xD449] & 0x80)) {
@@ -6884,7 +6874,7 @@ static void enemy_cc08(GaMachine *m, u32 a0) {
     m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0x01;
 }
 
-/* $CB4A: marca de quem é o alvo (P1/P2) e a rota alternativa ($C704..). */
+/* $CB4A: target owner mark (P1/P2) and alternative route ($C704..). */
 static void enemy_cb4a(GaMachine *m, u32 a0) {
     u8 *f = &m->ram[(a0 + 0x48) & 0xFFFF];
 
@@ -6911,7 +6901,7 @@ static void enemy_cb4a(GaMachine *m, u32 a0) {
     *f &= (u8)~0x18;
 }
 
-/* $CF68: liga +$48 bit6 quando a profundidade do alvo está a menos de $10. */
+/* $CF68: sets +$48 bit6 when the target depth is less than $10. */
 static void enemy_cf68(GaMachine *m, u32 a0, u32 a1) {
     s16 d0 = (s16)(ga_read16(m, a1 + 0x24) - ga_read16(m, a0 + 0x24));
     if (d0 < 0) d0 = (s16)-d0;
@@ -6919,7 +6909,7 @@ static void enemy_cf68(GaMachine *m, u32 a0, u32 a1) {
         m->ram[(a0 + 0x48) & 0xFFFF] |= 0x40;
 }
 
-/* $CF86: faixa de distância (0..5) na tabela $D002 (10 bytes por +$5C). */
+/* $CF86: distance range (0..5) in table $D002 (10 bytes per +$5C). */
 static u16 enemy_cf86(GaMachine *m, u32 a0, u32 a1) {
     s16 d0 = (s16)(ga_read16(m, a1 + 0x1C) - ga_read16(m, a0 + 0x1C));
     u32 d1 = 7u;
@@ -6936,9 +6926,9 @@ static u16 enemy_cf86(GaMachine *m, u32 a0, u32 a1) {
     return 4;
 }
 
-/* $CC96/$CCB2/$CCCE: faixas de X da ação (1 = fora da faixa). No widescreen
- * as faixas de TELA abrem com o xoff: o inimigo segue podendo usar a área
- * extra em vez de parar numa "parede invisível" 48 px dentro da vista. */
+/* $CC96/$CCB2/$CCCE: action X bands (1 = out of band). In widescreen
+ * the SCREEN bands open with xoff: the enemy can still use the extra area
+ * instead of stopping at an "invisible wall" 48 px inside the view. */
 static int enemy_cc96_out(GaMachine *m, u32 a0) {
     u16 x = ga_read16(m, a0 + 0x1C);
     u16 o = (u16)ga_wide_xoff(m);
@@ -6963,7 +6953,7 @@ static int enemy_cc5e_out(GaMachine *m, s16 d0) {
     return (d0 < (s16)(0x00A0 - o) || d0 > (s16)(0x0190 + o));
 }
 
-/* $CB1E: escala d0 pela dificuldade (+$67). */
+/* $CB1E: scale d0 by difficulty (+$67). */
 static u16 enemy_scale67(GaMachine *m, u32 a0, u16 d0) {
     u8 d = m->ram[(a0 + 0x67) & 0xFFFF];
     if (d == 3) return (u16)(d0 / 3);
@@ -6972,7 +6962,7 @@ static u16 enemy_scale67(GaMachine *m, u32 a0, u16 d0) {
     return d0;
 }
 
-/* $CB08: escala +$4F (>= 3) pela dificuldade. */
+/* $CB08: scale +$4F (>= 3) by difficulty. */
 static void enemy_cb08(GaMachine *m, u32 a0) {
     u16 d0 = m->ram[(a0 + 0x4F) & 0xFFFF];
     if (d0 < 3) return;
@@ -6981,8 +6971,8 @@ static void enemy_cb08(GaMachine *m, u32 a0) {
 
 /* $BBC6: testa a caixa de golpe (d0) contra P1 e P2; devolve 1 no acerto e
  * guarda o atingido em +$38. */
-/* $BBC6: caixa contra P1 e P2. O d0 do P1 é restaurado ($BBCA/$BBD0 movem);
- * o d0 que sobra é o de entrada (acerto no P1) ou o do $BBF8 do P2. */
+/* $BBC6: counter for P1 and P2. The d0 of P1 is restored ($BBCA/$BBD0 move);
+ * the remaining d0 is the input (hit on P1) or the one from $BBF8 of P2. */
 static int enemy_bbc6(GaMachine *m, u32 a0, u16 d0) {
     if (enemy_attack_box(m, a0, 0xFFD000u, 0xFFD000u - 0x180u, d0)) {
         m->d0_bbf8 = d0;                          /* $BBD0 movem restaura d0 */
@@ -6996,8 +6986,8 @@ static int enemy_bbc6(GaMachine *m, u32 a0, u16 d0) {
     return 0;
 }
 
-/* $C542: escolhe o alvo ($C416), checa a faixa de X ($CCCE) e aplica a
- * direção $0A/$0E. */
+/* $C542: chooses the target ($C416), checks the X range ($CCCE) and applies the
+ * direction $0A/$0E. */
 static void enemy_c542(GaMachine *m, u32 a0) {
     enemy_find_target(m, a0);
     if (!enemy_ccce_out(m, a0))
@@ -7053,7 +7043,7 @@ static void enemy_c9d4(GaMachine *m, u32 a0) {
     }
 }
 
-/* $CA96: como o $CA44 mas com as ações $40/$44 (usado nos estados $10/$14). */
+/* $CA96: like $CA44 but with actions $40/$44 (used in states $10/$14). */
 static void enemy_ca96(GaMachine *m, u32 a0, u32 a1) {
     if ((s16)ga_read16(m, a0 + 0x1C) > (s16)ga_read16(m, a1 + 0x1C))
         m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;
@@ -7069,11 +7059,11 @@ static void enemy_ca96(GaMachine *m, u32 a0, u32 a1) {
     }
 }
 
-/* $CD1E: na borda direita (x >= $180) vira para a esquerda e ajusta a
- * direção para $E. */
+/* $CD1E: on the right edge (x >= $180) turn left and adjust the
+ * direction to $E. */
 static int enemy_cd1e(GaMachine *m, u32 a0) {
     if ((u16)ga_read16(m, a0 + 0x1C) < 0x0180u)   /* $CD1E cmpi / bcs $CD3E */
-        return 1;                                 /* C = 1 (empréstimo do cmpi) */
+        return 1;                                 /* C = 1 (cmpi loan) */
     m->ram[(a0 + 0x44) & 0xFFFF] |= 0x01;         /* $CD26 */
     m->ram[(a0 + 0x46) & 0xFFFF] =
         (u8)((m->ram[(a0 + 0x46) & 0xFFFF] & 0xF0) | 0x0E);   /* $CD2C..$CD36 */
@@ -7081,11 +7071,10 @@ static int enemy_cd1e(GaMachine *m, u32 a0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Despacho de ação ($F562) — subconjunto usado por andar/atacar.      */
+/* Action dispatch ($F562) — subset used for move/attack.      */
 /* ------------------------------------------------------------------ */
 
-/* $F5E4 (ação $00) e $F620 (ação $04): anima e integra; $F5E4 zera a
- * velocidade de profundidade (d0 = 0), $F620 não. */
+/* $F5E4 (action $00) and $F620 (action $04): animate and integrate; $F5E4 zeroes the vertical speed (d0 = 0), $F620 does not. */
 static void enemy_action_walk(GaMachine *m, u32 a0, u8 idx, int walk_flag) {
     u8 a = m->ram[(a0 + 0x42) & 0xFFFF];
 
@@ -7109,7 +7098,7 @@ static void enemy_action_walk(GaMachine *m, u32 a0, u8 idx, int walk_flag) {
     enemy_anim_adv(m, a0, idx);
 }
 
-/* $FB3A (ação $6C): animação $68 parada (usada pela chegada do estado $04). */
+/* $FB3A (action $6C): animation $68 stopped (used by arrival of state $04). */
 static void enemy_action_idle68(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7121,19 +7110,19 @@ static void enemy_action_idle68(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, 0x68);
 }
 
-/* $F734/$F776/$F7B8: os três golpes da sequência ($14/$18/$1C). */
+/* $F734/$F776/$F7B8: the three hits of the sequence ($14/$18/$1C). */
 static void enemy_action_swing(GaMachine *m, u32 a0, u8 idx, u8 sub) {
     u16 anim = (idx == 0x18) ? 0x0C : 0x08;
 
     if (idx != 0x1C && !enemy_target_alive(m, a0)) {
-        /* $F738/$F77A: alvo morreu -> cai no último golpe ($F7B8) */
+        /* $F738/$F77A: target died -> falls on last hit ($F7B8) */
         idx = 0x1C;
         sub = 5;
         anim = 8;
     }
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
-        /* $F744/$F786: força 2; $F7C0 (golpe final $1C): força 4 */
+        /* $F744/$F786: force 2; $F7C0 (final blow $1C): force 4 */
         ga_write8(m, a0 + 1, (u8)(idx == 0x1C ? 4 : 2));
         m->ram[(a0 + 0x4E) & 0xFFFF] &= (u8)~0x20;
         ga_write8(m, a0 + 0x43, sub);          /* $F750: 3/4/5 */
@@ -7145,7 +7134,7 @@ static void enemy_action_swing(GaMachine *m, u32 a0, u8 idx, u8 sub) {
     if (m->ram[(a0 + 0x4F) & 0xFFFF] != 0) {   /* $F764: timer do golpe */
         m->ram[(a0 + 0x4F) & 0xFFFF]--;
         if (m->ram[(a0 + 0x4F) & 0xFFFF] != 0) {
-            enemy_anim_set(m, a0, anim);       /* $F756: segura o quadro */
+            enemy_anim_set(m, a0, anim);       /* $F756: holds the frame */
             enemy_cae8(m, a0);
             return;
         }
@@ -7153,8 +7142,8 @@ static void enemy_action_swing(GaMachine *m, u32 a0, u8 idx, u8 sub) {
     enemy_anim_adv(m, a0, anim);               /* $F770/$F7B2 */
 }
 
-/* $F65C (ação $08): impulso/corrida — anima $10 e multiplica +$2C por 4
- * (por 8 com +$4E bit1); com +$46 bit7 vira a ação $0C. */
+/* $F65C (action $08): impulse/sprint — animates $10 and multiplies +$2C by 4
+ * (by 8 with +$4E bit1); with +$46 bit7 it becomes action $0C. */
 static void enemy_action_run(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7179,7 +7168,7 @@ static void enemy_action_run(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, ((s16)ga_read16(m, a0 + 0x2C) != 0) ? 0x10 : 0x00);
 }
 
-/* $F6BE (ação $0C): salto com impulso — anima $64; no fim do timer pousa. */
+/* $F6BE (action $0C): jump with impulse — animates $64; lands at the end of the timer. */
 static void enemy_action_leap(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7206,8 +7195,7 @@ static void enemy_action_leap(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, 0x64);
 }
 
-/* $F85E (ação $24): knockback do dano — anima $18; copia a posição do
- * atacante no meio da queda e no fim passa para a ação $28. */
+/* $F85E (action $24): knockback damage — animates $18; copies the attacker's position mid-fall and at the end passes it to action $28. */
 static void enemy_action_hit24(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7260,8 +7248,8 @@ l_f910:
         enemy_anim_set_frame(m, a0, 0x18);
 }
 
-/* $F940 (ação $28): espera no chão e decide entre levantar ($20) e morrer
- * ($24) pelo sinal da vida (+$64). */
+/* $F940 (action $28): wait on the ground and decide between getting up ($20) and dying
+ * ($24) by the sign of life (+$64). */
 static void enemy_action_28(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7285,8 +7273,8 @@ static void enemy_action_28(GaMachine *m, u32 a0) {
     enemy_anim_set_frame(m, a0, 0x1C);
 }
 
-/* $F99A (ação $2C): queda final — anima $1C, aplica gravidade e no fim
- * repassa para a ação $28. */
+/* $F99A (action $2C): final fall — animate $1C, apply gravity and at the end
+ * pass to action $28. */
 static void enemy_action_2c(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7320,8 +7308,8 @@ static void enemy_action_2c(GaMachine *m, u32 a0) {
     }
 }
 
-/* $FA1E/$FA6E/$FABE (ações $30/$34/$38): espera com timer (+$56) e pisca
- * (+$4F); o fim liga +$4E bit7. */
+/* $FA1E/$FA6E/$FABE (actions $30/$34/$38): wait with timer (+$56) and blink
+ * (+$4F); the end sets +$4E bit7. */
 static void enemy_action_wait3(GaMachine *m, u32 a0, u8 idx) {
     u16 anim = (idx == 0x30) ? 0x58 : (idx == 0x34) ? 0x5C : 0x60;
 
@@ -7348,8 +7336,8 @@ static void enemy_action_wait3(GaMachine *m, u32 a0, u8 idx) {
     enemy_anim_adv(m, a0, anim);
 }
 
-/* $FB5A (ação $3C): cola no parceiro (+$60) — copia a posição e anima
- * $38/$54; no fim do timer liga +$4E bit7. */
+/* $FB5A (action $3C): stick to partner (+$60) — copy position and animate
+ * $38/$54; at the end of the timer turn on +$4E bit7. */
 static void enemy_action_3c(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     u16 anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x38 : 0x54;
@@ -7366,7 +7354,7 @@ static void enemy_action_3c(GaMachine *m, u32 a0) {
         enemy_anim_set(m, a0, anim);
         return;
     }
-    {   /* $FBB8..$FBC0: d1 = +$56 - 1; só GRAVA quando não deu zero */
+    {   /* $FBB8..$FBC0: d1 = +$56 - 1; only WRITE when no zero occurred */
         u16 d1 = (u16)(ga_read16(m, a0 + 0x56) - 1);
         if (d1 == 0) {
             m->ram[(a0 + 0x4E) & 0xFFFF] |= 0x80;          /* $FBC6 */
@@ -7378,7 +7366,7 @@ static void enemy_action_3c(GaMachine *m, u32 a0) {
     }
 }
 
-/* $FBD4 (ações $40/$44): investida no parceiro — anima $20/$3C. */
+/* $FBD4 (actions $40/$44): investment in partner — animates $20/$3C. */
 static void enemy_action_40(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     u16 anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x20 : 0x3C;
@@ -7388,7 +7376,7 @@ static void enemy_action_40(GaMachine *m, u32 a0) {
         ga_write8(m, a0 + 0x43, 0x12);
         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x02;
         enemy_anim_set(m, a0, anim);
-        return;                 /* $FBF8 bra.w $D0AE: o início termina aqui (as ações com bsr.w $D0AE seguem para o por-quadro) */
+        return;                 /* $FBF8 bra.w $D0AE: the start ends here (actions with bsr.w $D0AE follow to the page) */
     }
     enemy_c56c(m, a0);
     if (m->ram[(a0 + 0x46) & 0xFFFF] & 0x80)
@@ -7399,7 +7387,7 @@ static void enemy_action_40(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, anim);
 }
 
-/* $FC2C (ação $48): como a $40 com +$2C zerado e multiplicado. */
+/* $FC2C (action $48): as $40 with +$2C cleared and multiplied. */
 static void enemy_action_48(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     u16 anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x20 : 0x3C;
@@ -7428,7 +7416,7 @@ static void enemy_action_48(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, anim);
 }
 
-/* $FCA2 (ação $4C): queda do investida — anima $2C/$48; no fim vira $40. */
+/* $FCA2 (action $4C): drop of the invested amount — animates $2C/$48; at the end it becomes $40. */
 static void enemy_action_4c(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     u16 anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x2C : 0x48;
@@ -7458,8 +7446,8 @@ static void enemy_action_4c(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, anim);
 }
 
-/* $FD2E (ações $50/$54): golpe montado — anima $34, liga o bit2 do +$49 do
- * parceiro e abre a janela de golpe (+$2 bit1) no quadro 3. */
+/* $FD2E (actions $50/$54): staged attack — animate $34, set bit2 of +$49 of
+ * partner and open the attack window (+$2 bit1) in frame 3. */
 static void enemy_action_50(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         u32 a1;
@@ -7491,8 +7479,8 @@ static void enemy_action_50(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, 0x34);                         /* $FD90 -> $D0BA */
 }
 
-/* $FD96/$FDC6 (ações $58/$5C): variações do golpe montado — anima $50 e
- * espera o timer +$4F; +$43 = $14/$15 e parceiro +$49 bit2. */
+/* $FD96/$FDC6 (actions $58/$5C): variations of the mounted attack — animate $50 and
+ * wait for the timer +$4F; +$43 = $14/$15 and partner +$49 bit2. */
 static void enemy_action_58(GaMachine *m, u32 a0, u8 sub) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         u32 a1;
@@ -7513,9 +7501,9 @@ static void enemy_action_58(GaMachine *m, u32 a0, u8 sub) {
     enemy_anim_adv(m, a0, 0x50);
 }
 
-/* $FDF6 (ação $60): o cavaleiro SALTA do parceiro montado (a "estocada
- * aérea" do par $46+$4F): +$49 bit3 avisa a montaria, sobe com $FFFC0000 e
- * gravidade, e ao pousar (o $C974 limpa o +$46 bit6) libera o +$4E bit4. */
+/* $FDF6 (action $60): the knight JUMPS from the mounted partner (the "air
+ * thrust" of the pair $46+$4F): +$49 bit3 notifies the mount, rises with $FFFC0000
+ * and gravity, and upon landing (the $C974 clears the +$46 bit6) frees the +$4E bit4. */
 static void enemy_action_60(GaMachine *m, u32 a0) {
     u32 a1;
     u16 anim;
@@ -7556,10 +7544,10 @@ static void enemy_action_60(GaMachine *m, u32 a0) {
         enemy_ca0a(m, a0);                               /* $FE98 */
     a1 = ga_read32(m, a0 + 0x60);
     anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x30 : 0x4C;
-    enemy_anim_set(m, a0, anim);                         /* $FEAC bra $D0AE: reinicia (não avança) */
+    enemy_anim_set(m, a0, anim);                         /* $FEAC bra $D0AE: restarts (does not advance) */
 }
 
-/* $FEB0 (ação $70): animação $20/$3C parada (usada pelo parceiro montado). */
+/* $FEB0 (action $70): animation $20/$3C stopped (used by the mounted partner). */
 static void enemy_action_70(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     u16 anim = (m->ram[(a1 + 0x5C) & 0xFFFF] == 7) ? 0x20 : 0x3C;
@@ -7574,13 +7562,13 @@ static void enemy_action_70(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, anim);
 }
 
-/* $F72E (ação $10): publica a animação $64 (usada pelos montados $4F/$4E). */
+/* $F72E (action $10): publishes animation $64 (used by the groves $4F/$4E). */
 static void enemy_action_10(GaMachine *m, u32 a0) {
     enemy_anim_set(m, a0, 0x64);
 }
 
-/* $F7DC (ação $20): queda do nocaute — zera o X, aplica gravidade, anima $14
- * e deixa o objeto no chão (a integração usa o +$2C guardado). */
+/* $F7DC (action $20): knockdown fall — zero X, apply gravity, animate $14
+ * and leave the object on the ground (the integration uses the +$2C saved). */
 static void enemy_action_20(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7599,7 +7587,7 @@ static void enemy_action_20(GaMachine *m, u32 a0) {
         }
         ga_write8(m, a0 + 0x43, 9);                      /* $F81E */
         enemy_anim_set(m, a0, 0x14);                     /* $F824/$F826 bra $D0AE */
-        return;                       /* o quadro de início termina aqui */
+        return;                       /* the start frame ends here */
     }
     enemy_d17a(m, a0);                                   /* $F82A */
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x80)                /* $F82E */
@@ -7613,8 +7601,8 @@ static void enemy_action_20(GaMachine *m, u32 a0) {
     enemy_anim_set(m, a0, 0x14);                         /* $F858 */
 }
 
-/* $FB0E (ação $64): levantar do chão — anima $6C por $28 quadros; no fim do
- * timer liga +$4E bit7 (é o que devolve o estado $20 ao $04). */
+/* $FB0E (action $64): rise from the ground — animates $6C for $28 frames; at the end of
+ * the timer, bit7 of +$4E is set (this is what restores state $20 to $04). */
 static void enemy_action_64(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -7628,14 +7616,13 @@ static void enemy_action_64(GaMachine *m, u32 a0) {
     enemy_anim_adv(m, a0, 0x6C);                         /* $FB2E */
 }
 
-/* $FB34 (ação $68): reposiciona a animação $1C no quadro atual (a pose do
- * morto, usada pelo estado $24). */
+/* $FB34 (action $68): repositions the animation $1C in the current frame (the dead pose, used by state $24). */
 static void enemy_action_68(GaMachine *m, u32 a0) {
     enemy_anim_set_frame(m, a0, 0x1C);
 }
 
-/* $F562: despacha pela ação (+$42 & $7F). O que não está transliterado cai
- * na ação de caminhada e fica registrado em `stage_enemy_pending`. */
+/* $F562: dispatches the action (+$42 & $7F). Anything not transliterated falls
+ * into the walk action and is recorded in `stage_enemy_pending`. */
 static void enemy_action(GaMachine *m, u32 a0) {
     u8 a = (u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F);
 
@@ -7695,10 +7682,10 @@ static void enemy_state34(GaMachine *m, u32 a0);
 static void enemy_state38(GaMachine *m, u32 a0);
 static void enemy_state3c(GaMachine *m, u32 a0);
 
-/* $E4E6 (estado $00): decidir/andar/atacar. O caminho "travado" (bit0 de
- * +$48) checa a unidade $D400/$D480 e pode fundir nela (estado $28); o
- * caminho normal escolhe P1/P2 ($CB4A), mede a distância ($CF68/$CF86) e
- * decide entre golpe, recuo ou perseguição. */
+/* $E4E6 (state $00): decide/move/attacks. The "blocked" path (bit0 of
+ * +$48) checks unit $D400/$D480 and can merge into it (state $28); the
+ * normal path chooses P1/P2 ($CB4A), measures distance ($CF68/$CF86) and
+ * decides between attack, retreat or pursuit. */
 static void enemy_state00(GaMachine *m, u32 a0) {
     u32 a1_unidade = 0;
     GA_TV(m, a0, "state00 $4C", m->ram[(a0 + 0x4C) & 0xFFFF]);
@@ -7729,10 +7716,10 @@ static void enemy_state00(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x49) & 0xFFFF] & 0x40) &&
         !(m->ram[(a0 + 0x49) & 0xFFFF] & 0x20))
         goto l_e608;
-    {   /* $E56A: unidade $D400/$D480 — funde nela quando chega perto */
+    {   /* $E56A: unit $D400/$D480 — merges into it when it gets close */
         u32 a1 = (m->ram[(a0 + 0x49) & 0xFFFF] & 0x40) ? 0xFFD400u
                                                        : 0xFFD480u;
-        a1_unidade = a1;                         /* o a1 do $CC08 segue até $E5FC */
+        a1_unidade = a1;                         /* the a1 of $CC08 follows until $E5FC */
         enemy_cf68(m, a0, a1);                   /* $E56A */
         if (!(m->ram[(a0 + 0x48) & 0xFFFF] & 0x40))
             goto l_e5c8;                         /* $E574 beq $E5C8 (o port ia a $E608) */
@@ -7768,8 +7755,8 @@ l_e5c8:
         enemy_action(m, a0);
         return;
     }
-    /* $E5FC/$E600: a1 = a UNIDADE (o $CC08 a deixou em a1), não o alvo +$58:
-     * o inimigo caminha até o parceiro para montar/fundir. */
+    /* $E5FC/$E600: a1 = a UNIT (the $CC08 left it in a1), not the target +$58:
+     * the enemy walks to the partner to assemble/fuse. */
     enemy_cdb2(m, a0, a1_unidade);                   /* $E5FC */
     enemy_ca44(m, a0, a1_unidade, 0x00, 0x04);       /* $E600 */
     enemy_action(m, a0);
@@ -7818,7 +7805,7 @@ l_e608:
             if (!enemy_attack_box(m, a0, a1, a1 - 0x180u, d0))
                 goto l_e7c0;
         }
-        /* $E6B8: acertou -> sequência de golpes */
+        /* $E6B8: hit -> sequence of hits */
         ga_write8(m, a0 + 0x4D, 0);
         m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0x40;
         m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0x80;
@@ -7836,7 +7823,7 @@ l_e6e0:                                          /* $E6E0: d0 == 3 */
 l_e6ee:
         GA_T(m, a0, "e6ee");
         if (!(m->ram[(a0 + 0x46) & 0xFFFF] & 0x10))   /* $E6EE btst #4,$46 / beq $E75A */
-            goto l_e75a;                               /* (vale também p/ quem vem do $E74E) */
+            goto l_e75a;                               /* (also applies to those coming from $E74E) */
         if (enemy_ccb2_out(m, a0)) {
             GA_T(m, a0, "ccb2 carry -> e7c0");
             goto l_e7c0;
@@ -7907,7 +7894,7 @@ l_e7c0:
             enemy_action(m, a0);
             return;
         }
-        /* $E7E0: nenhum jogador ativo? volta para o estado $04 */
+        /* $E7E0: no active player? return to state $04 */
         {
             u32 a6 = 0xFFD000u;
             int tem = 0;
@@ -7926,7 +7913,7 @@ l_e7c0:
                 return;
             }
         }
-        {   /* subq.w #1,$4a / bcc: só estoura quando a PALAVRA era 0 */
+        {   /* subq.w #1,$4a / bcc: only explodes when the WORD was 0 */
             u16 v4a = ga_read16(m, a0 + 0x4A);
             ga_write16(m, a0 + 0x4A, (u16)(v4a - 1));
             if (v4a == 0) {
@@ -7939,9 +7926,9 @@ l_e7c0:
         enemy_action(m, a0);
         return;
 
-l_e6be:                                          /* $E6BE: entra na sequência */
-        /* (o `clr.b $4d` é do $E6BA, ANTES deste rótulo: quem chega por $E712
-         * entra com +$4D = 1, a sequência de golpe correndo) */
+l_e6be:                                          /* $E6BE: enter sequence */
+        /* (the `clr.b $4d` is from $E6BA, BEFORE this label: whoever arrives via $E712
+         * enters with +$4D = 1, the hitbox sequence running) */
         m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0x40;
         m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0x80;
         ga_write8(m, a0 + 0x4C, 0x08);
@@ -7951,8 +7938,8 @@ l_e6be:                                          /* $E6BE: entra na sequência *
     }
 }
 
-/* $E83A (estado $04): persegue o alvo e ataca; se a caixa de golpe acerta,
- * entra na sequência ($08). */
+/* $E83A (state $04): pursues target and attacks; if the hitbox box hits,
+ * enter sequence ($08). */
 static void enemy_state04(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {      /* $E83A bset / bne */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -7960,7 +7947,7 @@ static void enemy_state04(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x48) & 0xFFFF] |= 0x20;          /* $E848 */
         m->ram[(a0 + 2) & 0xFFFF] &= (u8)~0x02;        /* $E84E */
         m->ram[(a0 + 0x46) & 0xFFFF] &= (u8)~0xC0;     /* $E854/$E85A */
-        /* (sem `+$4A = 0`: isso é do init do estado $00, $E50C) */
+        /* (without `+$4A = 0`: this is from state $00 init, $E50C) */
     }
     if (ga_read16(m, a0 + 0x24) >= 0x8100) {   /* $E860: caiu do mapa */
         enemy_kill_slot(m, a0, 0, 1);
@@ -7981,11 +7968,11 @@ static void enemy_state04(GaMachine *m, u32 a0) {
         enemy_action(m, a0);
         return;
     }
-    /* $E8A2: escolhe um jogador vivo (P1, senão P2) */
+    /* $E8A2: choose a living player (P1, else P2) */
     {
         if (!((m->ram[0xD000] != 0 && !(m->ram[0xD002] & 0x08)) ||
               (m->ram[0xD080] != 0 && !(m->ram[0xD082] & 0x08)))) {
-            /* $E8D2: sem jogador -> idle $6C */
+            /* $E8D2: no player -> idle $6C */
             if (m->ram[(a0 + 0x42) & 0xFFFF] != 0xEC)
                 ga_write8(m, a0 + 0x42, 0x6C);
             enemy_action(m, a0);
@@ -8025,8 +8012,8 @@ static void enemy_state04(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $E96C (estado $08): sequência de ataque ($FEEC[+$4D]) com a caixa de
- * golpe ligada nos quadros certos. */
+/* $E96C (state $08): attack sequence ($FEEC[+$4D]) with the hitbox
+ * enabled on the correct frames. */
 static void enemy_state08(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {  /* $E976 */
         u32 a2;
@@ -8053,7 +8040,7 @@ static void enemy_state08(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x40 ||
         m->ram[(a0 + 3) & 0xFFFF] & 0x02) {
         ga_write8(m, a0 + 0x4C, 0x0C);         /* $E9E4 */
-        enemy_state0c(m, a0);                  /* $E9EA bra $EA60: roda o $0C já */
+        enemy_state0c(m, a0);                  /* $E9EA bra $EA60: run the $0C already */
         return;
     }
     {
@@ -8082,7 +8069,7 @@ static void enemy_state08(GaMachine *m, u32 a0) {
                     return;
                 }
             }
-            {   /* $EA42: próximo passo do script */
+            {   /* $EA42: next step of script */
                 u32 a2 = ga_read32(m, a0 + 0x52);
                 ga_write8(m, a0 + 0x42, ga_read8(m, a2));
                 ga_write16(m, a0 + 0x56, ga_read16(m, a2 + 2));
@@ -8094,9 +8081,9 @@ static void enemy_state08(GaMachine *m, u32 a0) {
     enemy_action(m, a0);                       /* $EA5C bra $F562 */
 }
 
-/* $EA60 (estado $0C): reação a dano — aplica o dano do atacante (+$1/+$7)
- * na vida (+$64), toca o efeito, escolhe a animação de acordo com a ação do
- * atacante e volta para o $00 no fim. */
+/* $EA60 (state $0C): damage reaction — apply attacker's damage (+$1/+$7)
+ * to life (+$64), trigger effect, choose animation based on attacker's
+ * action and return to $00 at end. */
 static void enemy_state0c(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8114,7 +8101,7 @@ static void enemy_state0c(GaMachine *m, u32 a0) {
         enemy_state0c(m, a0);
         return;
     }
-    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x80) { /* $EAA0: volta a andar */
+    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x80) { /* $EAA0: walk again */
         ga_write8(m, a0 + 0x4C, 0x00);
         enemy_action(m, a0);
         return;
@@ -8126,10 +8113,10 @@ static void enemy_state0c(GaMachine *m, u32 a0) {
             return;
         }
     } else {
-        /* $EAB8: sem o bit6 de +$4E o original salta direto para o $F562
-         * (ação) — o port caía no $EACC e REAPLICAVA o dano + reiniciava a
-         * ação de dano todo quadro (o inimigo "saía voando": +$34/+$56
-         * zerados a cada quadro e o +$24/+$18 integrando sem parar). */
+        /* $EAB8: without bit6 of +$4E the original jumps directly to $F562
+         * (action) — the port fell at $EACC and REAPPLIED the damage + restarted the
+         * damage action every frame (the enemy "flew away": +$34/+$56
+         * zeroed every frame and +$24/+$18 integrating non-stop). */
         enemy_action(m, a0);
         return;
     }
@@ -8191,16 +8178,16 @@ l_eb92:
                 }
             }
         }
-        ga_write16(m, a0 + 0x42, d1);              /* $EBB2: ação = $2419 etc. */
+        ga_write16(m, a0 + 0x42, d1);              /* $EBB2: action = $2419 etc. */
         m->ram[(a0 + 0x14) & 0xFFFF] = 0;
         enemy_action(m, a0);
         return;
 l_ebbe:
         m->ram[(a0 + 0x64) & 0xFFFF] -= m->ram[(a0 + 7) & 0xFFFF];   /* $EBBE/$EBC2 */
         m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x02;                     /* $EBC6 bclr #1 */
-        /* $EBCC bra $EBA0: pula o `bgt` da vida e compara o d1 que SOBROU
-         * (o move.w #$2419 de $EAEE vem depois do desvio). Medido no oráculo:
-         * d1 = $B3/$B9 (coordenada), nunca $2419 — a magia sempre derruba. */
+        /* $EBCC bra $EBA0: skip the `bgt` of life and compare the d1 that REMAINED
+         * (the move.w #$2419 of $EAEE comes after the jump). Measured in the oracle:
+         * d1 = $B3/$B9 (coordinate), never $2419 — the magic always knocks down. */
         d1 = 0x2C1A; d7 = 0x95;                                     /* $EBA6/$EBAA */
         ga_sound_cmd6(m, d7);                                       /* $EBAC */
         ga_write16(m, a0 + 0x42, d1);                               /* $EBB2 */
@@ -8209,8 +8196,8 @@ l_ebbe:
     }
 }
 
-/* $EBCE (estado $10): como o $00 mas com o parceiro (+$60) e as ações
- * $40/$44/$48 (CA96). Usado pelos tipos montados. */
+/* $EBCE (state $10): like the $00 but with the partner (+$60) and actions
+ * $40/$44/$48 (CA96). Used by mounted types. */
 static void enemy_state10(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8371,7 +8358,7 @@ l_edf2:
                 return;
             }
         }
-        {   /* subq.w #1,$4a / bcc: só estoura quando a PALAVRA era 0 */
+        {   /* subq.w #1,$4a / bcc: only explodes when the WORD was 0 */
             u16 v4a = ga_read16(m, a0 + 0x4A);
             ga_write16(m, a0 + 0x4A, (u16)(v4a - 1));
             if (v4a == 0) {
@@ -8385,7 +8372,7 @@ l_edf2:
     }
 }
 
-/* $EE6C (estado $14): como o $04 com o parceiro (+$60). */
+/* $EE6C (state $14): like the $04 with the partner (+$60). */
 static void enemy_state14(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8446,7 +8433,7 @@ static void enemy_state14(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $EF66 (estado $18): sequência de ataque própria do parceiro (tabela $FF08). */
+/* $EF66 (state $18): partner-specific attack sequence (table $FF08). */
 static void enemy_state18(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         u32 a2;
@@ -8563,7 +8550,7 @@ static void enemy_state1c(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $F110 (estado $20): levanta do chão (ação $64) e volta ao $04. */
+/* $F110 (state $20): stands up from the ground (action $64) and returns to $04. */
 static void enemy_state20(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8602,7 +8589,7 @@ static void enemy_state24(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $F192 (estado $28): colado ao parceiro — ação $3C e dano de contato. */
+/* $F192 (state $28): stuck to the partner — action $3C and contact damage. */
 static void enemy_state28(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         u32 a1 = ga_read32(m, a0 + 0x60);
@@ -8666,7 +8653,7 @@ static void enemy_state2c(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $F27A (estado $30): espera $260 quadros e vai para o $04. */
+/* $F27A (state $30): waits $260 frames and goes to $04. */
 static void enemy_state30(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8688,7 +8675,7 @@ static void enemy_state30(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $F2C4 (estado $34): monta no parceiro $D400/$D480 e passa para o $14. */
+/* $F2C4 (state $34): mounts the partner $D400/$D480 and switches to $14. */
 static void enemy_state34(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         u32 a1 = 0xFFD400u;
@@ -8721,7 +8708,7 @@ static void enemy_state34(GaMachine *m, u32 a0) {
     }
 }
 
-/* $F35E (estado $38): recua na borda direita e volta ao $04. */
+/* $F35E (state $38): retreats along the right edge and returns to $04. */
 static void enemy_state38(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -8734,7 +8721,7 @@ static void enemy_state38(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* $F382 (estado $3C): monta (via $F2CC) e passa para o $14/$40. */
+/* $F382 (state $3C): mounts (via $F2CC) and switches to $14/$40. */
 static void enemy_state3c(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {
         u32 a1 = 0xFFD400u;
@@ -8775,7 +8762,7 @@ static void enemy_state3c(GaMachine *m, u32 a0) {
     enemy_action(m, a0);
 }
 
-/* AI de quadro (família 1): despacho $E4A6. */
+/* AI per frame (family 1): dispatch $E4A6. */
 static void enemy_ai1(GaMachine *m, u32 a0) {
     u8 st = (u8)(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x7F);
 
@@ -8808,13 +8795,13 @@ static void enemy_ai1(GaMachine *m, u32 a0) {
 /* Tipo $4F ($1286A) — a MONTARIA do par $46+$4F (onda 4 do Stage 1).  */
 /*                                                                     */
 /* O init ($12872) arma a arte ($4085A), a caixa ($40252), o $7C = $14 */
-/* e entra no estado $4C = 4. O $46 monta pelo estado $34 do $E4A6:    */
+/* and enters state $4C = 4. The $46 mounts via state $34 of $E4A6:    */
 /* grava em +$60 do $4F o ponteiro do cavaleiro, zera o estado do $4F  */
-/* e liga +$49 bit4; a partir daí o $4F segue o cavaleiro (copia a     */
-/* posição no $12A78) e escolhe a animação pelo +$43 do $46.           */
+/* and sets +$49 bit4; from there the $4F follows the knight (copies the     */
+/* position in $12A78) and chooses the animation via +$43 of $46.           */
 /* ------------------------------------------------------------------ */
 
-/* $12A78: copia a posição do parceiro (+$60) — longs, como no original. */
+/* $12A78: copies the partner's position (+$60) — longs, as in the original. */
 static void mount_sync_pos(GaMachine *m, u32 a0) {
     u32 a1 = ga_read32(m, a0 + 0x60);
     ga_write32(m, a0 + 0x24, ga_read32(m, a1 + 0x24));
@@ -8827,7 +8814,7 @@ static void mount_sync_pos(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;
 }
 
-/* $12AB4: sub-dispatch da ação (+$42 & $7F) da montaria. */
+/* $12AB4: sub-dispatch of the mount action (+$42 & $7F). */
 static void mount_action(GaMachine *m, u32 a0) {
     switch ((u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F)) {
     case 0x00: {                                   /* $12ADE: parado/andando */
@@ -8939,7 +8926,7 @@ static void mount_action(GaMachine *m, u32 a0) {
         anim_tbl_reset(m, a0, 1);                  /* $12C5C bra $D0C0 */
         return;
     default:
-        m->stage_enemy_pending |= 1u << 3;         /* ação da montaria */
+        m->stage_enemy_pending |= 1u << 3;         /* mount action */
         anim_tbl_reset(m, a0, 1);
         return;
     }
@@ -9097,16 +9084,16 @@ static void enemy_type4F(GaMachine *m, u32 a0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipo $1E ($A6D4) — o "canhão" montado da onda 3/5 do Stage 1.       */
+/* Type $1E ($A6D4) — the "cannon" mounted from wave 3/5 of Stage 1.       */
 /*                                                                     */
 /* O init ($A740) sorteia o +$3C ($12C..$132), arma a arte $731F2, a   */
-/* caixa $3A194 e o $7C = $10; o quadro ($A6DC) ataca o jogador com o  */
-/* $BC44 (tolerância $10), chama o $AB6A (direção pelo X) e o $AD3A.   */
+/* box $3A194 and the $7C = $10; the frame ($A6DC) attacks the player with the  */
+/* $BC44 (tolerance $10), calls $AB6A (direction via X) and $AD3A.   */
 /* O sub-dispatch $A794 cobre os estados $00/$04/$08/$0C/$10/$14 e o   */
-/* $AB22 solta o projétil tipo $1D em $D580.                           */
+/* $AB22 releases the projectile type $1D at $D580.                           */
 /* ------------------------------------------------------------------ */
 
-/* $374C: long "aleatório" de $C2AE+$400 e avança o contador de quadro. */
+/* $374C: long "random" of $C2AE+$400 and advances the frame counter. */
 static u32 enemy_rand374c(GaMachine *m) {
     u32 a0 = ga_read32(m, 0xFFC2AE);
     u32 d0 = ga_read32(m, (a0 + 0x400) & 0xFFFF);
@@ -9114,15 +9101,15 @@ static u32 enemy_rand374c(GaMachine *m) {
     return d0;
 }
 
-/* $BF50: caixa do objeto a0 contra o objeto a3 (tolerância de profundidade
- * d4) usando as tabelas +$6C e o índice +$4; devolve carry no cruzamento. */
+/* $BF50: box of object a0 against object a3 (depth tolerance
+ * d4) using tables +$6C and index +$4; returns carry on intersection. */
 static int enemy_bf50(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     u16 z3 = ga_read16(m, a3 + 0x20), z0 = ga_read16(m, a0 + 0x20);
     u16 d0 = (u16)(z3 - z0);                       /* $BF50/$BF54 sub.w */
     u32 a2, a1;
     s16 d2, d3;
 
-    if (z3 < z0) d0 = (u16)-d0;                    /* $BF58 bcc / neg.w (empréstimo) */
+    if (z3 < z0) d0 = (u16)-d0;                    /* $BF58 bcc / neg.w (loan) */
     if (d0 >= d4) return 0;                        /* $BF5C cmp.w / bcc $BFB8 */
     a2 = ga_read32(m, a3 + 0x6C) + (u32)m->ram[(a3 + 4) & 0xFFFF] * 8u;
     a1 = ga_read32(m, a0 + 0x6C) + (u32)m->ram[(a0 + 4) & 0xFFFF] * 8u;
@@ -9147,8 +9134,8 @@ static int enemy_bf50(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     return 1;
 }
 
-/* $BF40: procura em `a3` (d7+1 slots, stride $80) o primeiro objeto que
- * cruza a caixa de a0 (tolerância d4). Devolve 1 com a3 no encontrado. */
+/* $BF40: searches in `a3` (d7+1 slots, stride $80) for the first object that
+ * crosses the box of a0 (tolerance d4). Returns 1 with a3 set if found. */
 static int enemy_bf40(GaMachine *m, u32 *pa3, u32 a0, u16 d4, int d7) {
     u32 a3 = *pa3;
     for (;;) {
@@ -9162,7 +9149,7 @@ static int enemy_bf40(GaMachine *m, u32 *pa3, u32 a0, u16 d4, int d7) {
     }
 }
 
-/* $BAAC..$BAC4: epílogo do vetor -- desfaz as dobras do octante (exg/not.l). */
+/* $BAAC..$BAC4: epilogue of the vector -- undo the folds of the octant (exg/not.l). */
 static void ba4c_epilogue(u32 *pd0, u32 *pd1, u32 d4) {
     u32 d0 = *pd0, d1 = *pd1;
 
@@ -9173,12 +9160,12 @@ static void ba4c_epilogue(u32 *pd0, u32 *pd1, u32 d4) {
     *pd1 = d1;
 }
 
-/* $BA4C: vetor 16.16 do ponto (d2,d3) para o ponto (d0,d1), normalizado pelo
- * maior eixo e multiplicado pela escala pedida. Os bits de dobra ficam em d4:
- * bit0 = dx<0, bit1 = dy<0, bit2 = os eixos foram trocados (octante).
- * A tabela de $BA8E é indexada por OFFSET DE BYTE, logo d5 vale 0 (x1),
- * 4 (x2), 8 (x4) ou 12 (/2 com o epílogo aplicado no meio, x2 final).
- * Exportada para o teste poder compará-la com a ROM via tools/oracle68k.py. */
+/* $BA4C: 16.16 vector from point (d2,d3) to point (d0,d1), normalized by
+ * the major axis and multiplied by the requested scale. Fold bits remain in d4:
+ * bit0 = dx<0, bit1 = dy<0, bit2 = axes were swapped (octant).
+ * The $BA8E table is indexed by BYTE OFFSET, so d5 is 0 (x1),
+ * 4 (x2), 8 (x4), or 12 (/2 with the epilogue applied in the middle, x2 final).
+ * Exported for the test to compare it with the ROM via tools/oracle68k.py. */
 void ga_ba4c(u32 *pd0, u32 *pd1, u16 d2, u16 d3, u8 d5) {
     u32 d0 = (u16)*pd0, d1 = (u16)*pd1, d4 = 0;
 
@@ -9202,10 +9189,10 @@ void ga_ba4c(u32 *pd0, u32 *pd1, u16 d2, u16 d3, u8 d5) {
         d0 = 0x00010000u;
         d1 &= 0xFFFF;
     }
-    /* $BA8A: jmp $ba8e(pc,d5.w) -- a tabela tem 4 entradas de 4 bytes
-     * ($BA8E/$BA92/$BA96/$BA9A), então d5 é OFFSET EM BYTES (0,4,8,12).
-     * Correção desta rodada: antes o switch tratava d5=4 como a entrada
-     * $BA9A (que é d5=12), errando os chamadores $A390 e $13268. */
+    /* $BA8A: jmp $ba8e(pc,d5.w) -- the table has 4 entries of 4 bytes
+     * ($BA8E/$BA92/$BA96/$BA9A), so d5 is an OFFSET IN BYTES (0,4,8,12).
+     * Correction for this round: previously the switch treated d5=4 as the entry
+     * $BA9A (which is d5=12), causing errors in callers $A390 and $13268. */
     switch (d5) {
     case 0:                                        /* $BA8E bra $BAAC : x1 */
         break;
@@ -9215,7 +9202,7 @@ void ga_ba4c(u32 *pd0, u32 *pd1, u16 d2, u16 d3, u8 d5) {
     case 8:                                        /* $BA96 bra $BAA4 : x4 */
         d0 <<= 2; d1 <<= 2;
         break;
-    default:                                       /* $BA9A -> $BA9E : /2, epílogo, x4 */
+    default:                                       /* $BA9A -> $BA9E : /2, epilogue, x4 */
         d0 >>= 1; d1 >>= 1;
         ba4c_epilogue(&d0, &d1, d4);               /* $BAA2 bsr.b $BAAC */
         d0 <<= 2; d1 <<= 2;
@@ -9226,10 +9213,10 @@ void ga_ba4c(u32 *pd0, u32 *pd1, u16 d2, u16 d3, u8 d5) {
     *pd1 = d1;
 }
 
-/* $AB6A: direção de X (para o lado esquerdo = +5, direito = -5). O valor
- * também é devolvido em d0: o $A944 do estado $04 usa o d0 do $AB6A (e não o
- * +$2C) para montar o +$28 — ler a metade baixa do +$2C dava 0 e a tipo $1E
- * nunca voava, deixando o $C26C preso e a trava de onda sem soltar. */
+/* $AB6A: X direction (left = +5, right = -5). The value
+ * is also returned in d0: the $A944 of state $04 uses the d0 of $AB6A (and not the
+ * +$2C) to build the +$28 — reading the lower half of +$2C gave 0 and the type $1E
+ * never flew, leaving the $C26C stuck and the wave latch unreleased. */
 static u16 enemy_ab6a(GaMachine *m, u32 a0) {
     u16 d0 = 5;
     m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;
@@ -9241,7 +9228,7 @@ static u16 enemy_ab6a(GaMachine *m, u32 a0) {
     return d0;
 }
 
-/* $AD3A: vira para o lado do sinal de +$2C. */
+/* $AD3A: turns towards the +$2C sign. */
 static void enemy_ad3a(GaMachine *m, u32 a0) {
     u32 v = ga_read32(m, a0 + 0x2C);
     if (v == 0)
@@ -9252,7 +9239,7 @@ static void enemy_ad3a(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x44) & 0xFFFF] &= (u8)~0x01;
 }
 
-/* $AB88: vôo/aterrissagem (d0 = velocidade 16.16). Devolve carry no pouso. */
+/* $AB88: flight/landing (d0 = speed 16.16). Returns carry on landing. */
 static int enemy_ab88(GaMachine *m, u32 a0, u32 d0) {
     u16 d7 = 0;
 
@@ -9295,8 +9282,8 @@ l_abf4:                                            /* $ABF4: pousa */
     return 1;
 }
 
-/* $AC22: quica nas paredes/teto e aterra (+$2C = d0). O original usa o `pea
- * $ACA6` como "retorno": TODOS os rts depois dele caem no $ACA6. */
+/* $AC22: bounces off walls/ceiling and lands (+$2C = d0). The original uses `pea
+ * $ACA6` as a "return": ALL rts after it fall through to $ACA6. */
 static void enemy_ac22(GaMachine *m, u32 a0, u32 d0) {
     u16 d7 = 0;
 
@@ -9314,7 +9301,7 @@ static void enemy_ac22(GaMachine *m, u32 a0, u32 d0) {
         /* $AC3E moveq #$F0,d3 = -16; $AC48 bmi / $AC4A neg.l: +16 se +$2C > 0 */
         s16 d3 = (s16)(((s32)ga_read32(m, a0 + 0x2C) < 0) ? -16 : 16);
         (void)ga_stage_bfbc_d7(m, a0, 0, d3, &d7); /* $AC4E */
-        /* $BFCC cmp.w $24(a0),d7: Z = d7 igual ao chão atual (não d7 = 0) */
+        /* $BFCC cmp.w $24(a0),d7: Z = d7 equal to the current floor (not d7 = 0) */
         if (d7 == ga_read16(m, a0 + 0x24))         /* $AC52 beq $AC76 */
             goto l_ac76;
         if (d7 < ga_read16(m, a0 + 0x24))
@@ -9375,14 +9362,14 @@ l_aca6:                                            /* $ACA6 */
     ga_write32(m, a0 + 0x30, 0);
 }
 
-/* $A8F6: teste direcional "chegou ao ponto" (d2,d3) com a posição de a0. */
+/* $A8F6: directional test "reached the point" (d2,d3) with the position of a0. */
 static int enemy_a8f6(GaMachine *m, u32 a0, u16 d2, u16 d3) {
     u16 d0 = ga_read16(m, a0 + 0x20);
     u16 d1 = ga_read16(m, a0 + 0x1C);
     u16 d4 = (u16)(d2 - 2), d5 = (u16)(d2 + 2);
 
-    /* C = 1 só dentro da caixa: os desvios para $A91E passam pelo
-     * `moveq #0,d7`, que zera o carry. */
+    /* C = 1 only inside the box: the carries to $A91E pass through
+     * `moveq #0,d7`, which clears the carry. */
     if (d0 < d4) return 0;                         /* $A908 bcs $A91E */
     if (d0 >= d5) return 0;                        /* $A90C bcc $A91E */
     d4 = (u16)(d3 - 2);
@@ -9392,7 +9379,7 @@ static int enemy_a8f6(GaMachine *m, u32 a0, u16 d2, u16 d3) {
     return 0;                                      /* $A91E moveq #0,d7 */
 }
 
-/* $A8D6: acha um objeto de $D580 que cruza a caixa de a0 e o marca. */
+/* $A8D6: finds an object of $D580 that crosses the a0 box and marks it. */
 static void enemy_a8d6(GaMachine *m, u32 a0) {
     u32 a3 = 0xFFD580u;
     if (enemy_bf40(m, &a3, a0, 8, 5)) {
@@ -9402,7 +9389,7 @@ static void enemy_a8d6(GaMachine *m, u32 a0) {
     }
 }
 
-/* $A822: P1 ativo -> ataca a posição do P2 ($BA4C + $AC22). */
+/* $A822: P1 active -> attacks the position of P2 ($BA4C + $AC22). */
 static void enemy_a822(GaMachine *m, u32 a0) {
     if (!(m->ram[0xC105] & 0x02))
         goto l_a864;
@@ -9436,7 +9423,7 @@ l_a864:
     anim_tbl_reset(m, a0, 1);
 }
 
-/* $A88C: P2 ativo -> ataca a posição do P1 (sem o $AD3A). */
+/* $A88C: P2 active -> attacks the position of P1 (without $AD3A). */
 static void enemy_a88c(GaMachine *m, u32 a0) {
     if (!(m->ram[0xC105] & 0x10))
         goto l_a8ce;
@@ -9467,7 +9454,7 @@ l_a8ce:
     anim_tbl_reset(m, a0, 1);
 }
 
-/* $AB22: solta o projétil tipo $1D ($1DFF) num slot livre de $D580. */
+/* $AB22: releases the projectile type $1D ($1DFF) into a free slot of $D580. */
 static void enemy_ab22(GaMachine *m, u32 a0) {
     u32 a5 = magic_free_580(m);
     u16 d0 = 0x1D00;
@@ -9484,7 +9471,7 @@ static void enemy_ab22(GaMachine *m, u32 a0) {
     ga_write16(m, a5 + 0x34, 0xFFF8);
 }
 
-/* $A86A: espera — zera as velocidades e passa para a ação $08. */
+/* $A86A: waits — zeroes velocities and switches to action $08. */
 static void enemy_1E_wait(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x30, 0);
     ga_write32(m, a0 + 0x2C, 0);
@@ -9504,13 +9491,13 @@ static void enemy_1E_state0(GaMachine *m, u32 a0) {
         m->ram[(a0 + 0x14) & 0xFFFF] = 0;
     }
     if (!(m->ram[(a0 + 0x60) & 0xFFFF] & 0x80)) {
-        /* $A7CC: sem o "parceiro" (+$60 bit7 limpo) ele só corre se já
-         * estiver colado na borda direita ($1C >= $190); antes disso vai para
-         * a espera $A86A (estado $08). Pular este teste -- como estava --
-         * prendia o ladrão oscilando em $AB6A ($120<->$124) para sempre: ele
-         * nunca entrava no estado $08, nunca fugia e o contador da onda
-         * ($C26C) ficava em 1, travando o corte de câmera ($25F4) e portanto
-         * todo o avanço do Stage 1. */
+        /* $A7CC: without the "partner" (+$60 bit7 clear) it only runs if already
+         * stuck to the right edge ($1C >= $190); before that it goes to
+         * wait $A86A (state $08). Skipping this test -- as it was --
+         * would trap the thief oscillating in $AB6A ($120<->$124) forever: he
+         * never entered state $08, never fled, and the wave counter
+         * ($C26C) would stay at 1, locking the camera cut ($25F4) and thus
+         * all progress of Stage 1. */
         if (ga_read16(m, a0 + 0x1C) < 0x0190u)
             goto l_a86a;                           /* $A7D2 bcs -> $A86A */
         goto l_a7e2;                               /* $A7D6 */
@@ -9537,7 +9524,7 @@ l_a86a:
     enemy_1E_wait(m, a0);
 }
 
-/* $A922 (estado $04): voa na diagonal com o +$28 e o timer +$40. */
+/* $A922 (state $04): flies diagonally with the +$28 and timer +$40. */
 static void enemy_1E_state4(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -9596,7 +9583,7 @@ static void enemy_1E_state8(GaMachine *m, u32 a0) {
                tbl[(u16)(enemy_rand374c(m) & 6) >> 1]);
 }
 
-/* $A9EC (estado $0C): tiro — solta o $1D e voa com o +$50. */
+/* $A9EC (state $0C): shoot — releases the $1D and flies with the +$50. */
 static void enemy_1E_stateC(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -9609,7 +9596,7 @@ static void enemy_1E_stateC(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x34, 0xFFFC);
         ga_write16(m, a0 + 0x12, 8);
         anim_tbl_reset(m, a0, 1);
-        enemy_ab22(m, a0);          /* $AA2A: o item cai SÓ na 1a passada */
+        enemy_ab22(m, a0);          /* $AA2A: the item falls ONLY on the 1st pass */
     }
     if (enemy_ab88(m, a0, ga_read32(m, a0 + 0x50))) {
         m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x01;
@@ -9634,12 +9621,12 @@ static void enemy_1E_stateC(GaMachine *m, u32 a0) {
     }
 }
 
-/* $AA8C (estados $10/$14): ricocheteia nas bordas e morre fora de $60..$1D0.
- * Devolve 0 quando o objeto morreu (o original descarta o retorno $CA0A). */
+/* $AA8C (states $10/$14): ricochets off edges and dies outside $60..$1D0.
+ * Returns 0 when the object died (the original discards the return $CA0A). */
 static int enemy_1E_state1014(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
-        m->ram[(a0 + 3) & 0xFFFF] |= 0x01;         /* $AA94 (o +$41 bit1 NÃO: só o $AC68 liga) */
+        m->ram[(a0 + 3) & 0xFFFF] |= 0x01;         /* $AA94 (the +$41 bit1 NOT: only the $AC68 enables) */
         m->ram[(a0 + 0x14) & 0xFFFF] = 0;          /* $AA9A */
         ga_write8(m, a0 + 0x15, 3);
         ga_write8(m, a0 + 0x16, 1);
@@ -9698,9 +9685,9 @@ static void enemy_type1E(GaMachine *m, u32 a0) {
         return;
     }
     enemy_hit_players_tol16(m, a0);                /* $A6EC bsr $BC44 */
-    /* $A6F2: o bit0 de +$3 marca "já tratou o golpe" — sem ele o $0C17 era
-     * reescrito todo quadro, o bit7 de +$42 era limpo e o $AB22 (drop) rodava
-     * de novo: um item por quadro em $D580. */
+    /* $A6F2: the bit0 of +$3 marks "already handled the hit" — without it the
+     * $0C17 was rewritten every frame, the bit7 of +$42 was cleared and the
+     * $AB22 (drop) ran again: one item per frame in $D580. */
     if (!(m->ram[(a0 + 3) & 0xFFFF] & 0x01) &&
         ((m->ram[(a0 + 3) & 0xFFFF] & 0x02) ||
          (m->ram[(a0 + 3) & 0xFFFF] & 0x40))) {
@@ -9729,8 +9716,8 @@ static void enemy_type1E(GaMachine *m, u32 a0) {
     }
 }
 
-/* $BEF2: caixa de a0 (tabela +$6C, índice +$4) contra o buffer a2 do
- * defensor (a3 - $180), com a tolerância de profundidade d4. */
+/* $BEF2: box of a0 (table +$6C, index +$4) against the buffer a2 of
+ * the defender (a3 - $180), with the depth tolerance d4. */
 static int enemy_box_vs_box(GaMachine *m, u32 a0, u32 a3, u32 a2, u16 d4) {
     s16 d0 = (s16)(ga_read16(m, a3 + 0x20) - ga_read16(m, a0 + 0x20));
     u32 a1;
@@ -9750,8 +9737,9 @@ static int enemy_box_vs_box(GaMachine *m, u32 a0, u32 a3, u32 a2, u16 d4) {
     return 1;
 }
 
-/* $A5F8 (tipo $1D): projétil do $1E — voa com o +$50 e tira vida do jogador
- * no acerto (a barra cai pelo $A68C e o +$4/+$2 da lista $FE7C/$FE8C). */
+/* $A5F8 (type $1D): projectile of the $1E — flies with the +$50 and deals
+ * damage to the player on hit (the bar drops via $A68C and the +$4/+$2
+ * of the list $FE7C/$FE8C). */
 static int enemy_bece(GaMachine *m, u32 a0, u16 d4, u32 *pa3) {
     if (m->ram[0xC105] & 0x02) {
         u32 a3 = 0xFFD000u;
@@ -9796,16 +9784,16 @@ static void enemy_type1D(GaMachine *m, u32 a0) {
             u32 a1 = (a3 == 0xFFD000u) ? 0xFFFE7Cu : 0xFFFE8Cu;
             u8 d0 = m->ram[(a3 + 0x43) & 0xFFFF];
             if ((d0 >= 0x0D && d0 <= 0x10) || d0 >= 0x18) {
-                /* $A61A: sem dano */
+                /* $A61A: no damage */
             } else {
                 ga_sound_sfx(m, 0x9C);
                 if (m->ram[(a0 + 1) & 0xFFFF] == 0) {
-                    /* $A67A: `move.b $a68c(pc,d0.w),d0` — o PC do 68000 é a
-                     * palavra de extensão ($A67A), então a tabela dos máximos
-                     * de magia por personagem fica em $A68C = {$06,$09,$04}
-                     * (Ax/Tyris/Gilius). O port lia $A68E, 2 bytes depois
-                     * ($04,$00,$70): Tyris nunca subia de 0 e Gilius estourava
-                     * em $70. O oráculo confirma: com a Tyris a barra sobe até
+                    /* $A67A: `move.b $a68c(pc,d0.w),d0` — the PC of the 68000 is the
+                     * extension word ($A67A), so the table of maximum
+                     * magic per character is at $A68C = {$06,$09,$04}
+                     * (Ax/Tyris/Gilius). The port reads $A68E, 2 bytes later
+                     * ($04,$00,$70): Tyris never rose above 0 and Gilius exploded
+                     * at $70. The oracle confirms: with Tyris the bar rises to
                      * 7 (ga_play2 f3704, FE80 = 7). */
                     u8 v = ga_read8(m, 0xA68Cu + m->ram[(a1 + 7) & 0xFFFF]);
                     u8 c = (u8)(m->ram[(a1 + 4) & 0xFFFF] + 1);
@@ -9834,10 +9822,10 @@ static void enemy_type1D(GaMachine *m, u32 a0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipo $28 ($ADF2) — efeito de fundo criado pelo init do tipo $40.    */
-/* Copia uma linha da tabela $25E2E para a VRAM a cada 20 quadros e    */
-/* morre depois das duas (é o "clarão"/onda que acompanha a entrada    */
-/* dos cavaleiros da onda 8 no ARCADE).                                */
+/* Type $28 ($ADF2) — background effect created by the init of type $40.    */
+/* Copies a line from the table $25E2E to the VRAM every 20 frames and    */
+/* dies after the two (it is the "flash"/wave that accompanies the entry    */
+/* of the wave 8 knights in the ARCADE).                                */
 /* ------------------------------------------------------------------ */
 static void obj_type28(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {           /* $ADF2 bset/beq init */
@@ -9868,11 +9856,11 @@ static void obj_type28(GaMachine *m, u32 a0) {
 
 /* ------------------------------------------------------------------ */
 /* Tipo $3F/$40/$41 ($FF30/$FF4A/$FF84) — os inimigos montados da      */
-/* onda 8. Os três compartilham o rodapé $FFA6 (caixa $40252, animação  */
-/* $737AE, banco 3) e os 8 estados do $4C e a ação $1067A (15 entradas).*/
+/* wave 8. The three share the footer $FFA6 (box $40252, animation  */
+/* $737AE, bank 3) and the 8 states of $4C and the action $1067A (15 entries).*/
 /* $3F (HP $20) nasce no estado 4 (espera); $40 (HP $30) e $41 (HP $40) */
-/* nascem no estado 1 (investida) — no DUEL vão para o 7 (chegada). O   */
-/* $40 ainda cria o efeito tipo $28 em $D580 no ARCADE/BEGINNER.        */
+/* born in state 1 (charge) — in DUEL they go to 7 (arrival). The   */
+/* $40 still creates the effect type $28 in $D580 in ARCADE/BEGINNER.        */
 /* ------------------------------------------------------------------ */
 
 static void enemy_3F_state0(GaMachine *m, u32 a0);
@@ -9885,8 +9873,8 @@ static void enemy_3F_state6(GaMachine *m, u32 a0);
 static void enemy_3F_state7(GaMachine *m, u32 a0);
 static void enemy_3F_action(GaMachine *m, u32 a0);
 
-/* $1067A: despacho da ação (+$42 & $7F). A tabela $10688 tem 15 entradas
- * (as ações $00 e $04 caem na mesma). */
+/* $1067A: dispatch of the action (+$42 & $7F). The table $10688 has 15 entries
+ * (the actions $00 and $04 fall into the same). */
 static void enemy_3F_action(GaMachine *m, u32 a0) {
     switch (m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F) {
     case 0x00:                                     /* $106C8: andar/parado */
@@ -10010,7 +9998,7 @@ static void enemy_3F_action(GaMachine *m, u32 a0) {
         (void)anim_tbl_advance(m, a0, 1);          /* $10866 bra $D0C6 */
         return;
 
-    case 0x18:                                     /* $1086A: salto/golpe aéreo */
+    case 0x18:                                     /* $1086A: jump/aerial attack */
         if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
             m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
             ga_write8(m, a0 + 1, 8);
@@ -10252,7 +10240,7 @@ static void enemy_3F_action(GaMachine *m, u32 a0) {
         (void)anim_tbl_advance(m, a0, 1);          /* $10BFA bra $D0C6 */
         return;
 
-    case 0x38:                                     /* $10BFE: só troca a arte */
+    case 0x38:                                     /* $10BFE: only swaps the sprite */
         ga_write8(m, a0 + 0x43, 0x1B);
         ga_write16(m, a0 + 0x12, 0x1C);
         anim_tbl_reset(m, a0, 1);                  /* $10C0A bra $D0C0 */
@@ -10282,7 +10270,7 @@ l_d0c6:
     return;
 }
 
-/* $10018 (estado $00): aproximação/ataque pelas laterais. */
+/* $10018 (state $00): approach/attack from the sides. */
 static void enemy_3F_state0(GaMachine *m, u32 a0) {
     u32 a1 = 0;
     u16 d0 = 0;
@@ -10337,8 +10325,8 @@ static void enemy_3F_state0(GaMachine *m, u32 a0) {
             ga_write8(m, a0 + 0x4D, 1);
             goto l_10126;
         }
-        /* $100FC/$10108 move.b: só o byte baixo — o alto sobra do $BBF8
-         * anterior (medido no oráculo: d0 = $191) */
+        /* $100FC/$10108 move.b: only the low byte — the high one remains from the $BBF8
+         * previous one (measured in the oracle: d0 = $191) */
         d0 = (u16)((m->d0_bbf8 & 0xFF00) |
                    ((m->ram[(a0 + 0x44) & 0xFFFF] & 0x01) ? 0x91 : 0x94));
         if (enemy_attack_box(m, a0, a1, a1 - 0x180, d0)) { /* $10114 */
@@ -10428,7 +10416,7 @@ l_10206:
         enemy_3F_action(m, a0);                            /* $10212 */
         return;
     }
-    /* $10226: alguém vivo? */
+    /* $10226: someone alive? */
     if (m->ram[0xD000] != 0) {
         if (!(m->ram[0xD002] & 0x08))
             goto l_10260;
@@ -10523,7 +10511,7 @@ static void enemy_3F_state1(GaMachine *m, u32 a0) {
     enemy_3F_action(m, a0);                                /* $10394 */
 }
 
-/* $10398 (estado $08): escolhe o golpe pela tabela $10C3C[+$4D]. */
+/* $10398 (state $08): chooses the attack from the table $10C3C[+$4D]. */
 static void enemy_3F_state2(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {          /* init */
         u32 a2;
@@ -10562,8 +10550,8 @@ static void enemy_3F_state2(GaMachine *m, u32 a0) {
     enemy_3F_action(m, a0);
 }
 
-/* $10436 (estado $0C): dano — escolhe a animação pela ação do atacante,
- * toca o efeito, desconta a vida (+$64) e passa para a reação. */
+/* $10436 (state $0C): damage — chooses the animation from the attacker's action,
+ * plays the effect, subtracts the life (+$64) and moves to the reaction. */
 static void enemy_3F_state3(GaMachine *m, u32 a0) {
     u16 d1 = 0;
     u8 d0 = 0;
@@ -10686,7 +10674,7 @@ l_action_only:
     enemy_3F_action(m, a0);                                /* $1067A */
 }
 
-/* $10598 (estado $10): espera inicial — ataca quando sobram <= 2 inimigos. */
+/* $10598 (state $10): initial wait — attacks when <= 2 enemies remain. */
 static void enemy_3F_state4(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {          /* init */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -10706,7 +10694,7 @@ static void enemy_3F_state4(GaMachine *m, u32 a0) {
     enemy_3F_action(m, a0);
 }
 
-/* $105E0 (estado $14): saída (levanta e volta a andar). */
+/* $105E0 (state $14): exit (stands up and walks back). */
 static void enemy_3F_state5(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {          /* init */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -10743,7 +10731,7 @@ static void enemy_3F_state6(GaMachine *m, u32 a0) {
     enemy_3F_action(m, a0);
 }
 
-/* $10656 (estado $1C): chegada — vira na borda e parte para a investida. */
+/* $10656 (state $1C): arrival — turns at the edge and starts the charge. */
 static void enemy_3F_state7(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {          /* init */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -10756,7 +10744,7 @@ static void enemy_3F_state7(GaMachine *m, u32 a0) {
     enemy_3F_action(m, a0);
 }
 
-/* $FF30/$FF4A/$FF84: handler dos tipos $3F/$40/$41 (init + 8 estados). */
+/* $FF30/$FF4A/$FF84: handler for types $3F/$40/$41 (init + 8 states). */
 static void enemy_type3F(GaMachine *m, u32 a0, u8 type) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                   /* bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -10785,7 +10773,7 @@ static void enemy_type3F(GaMachine *m, u32 a0, u8 type) {
         default:
             break;
         }
-        /* $FFA6: rodapé comum (o $3F não chama o $D06C: o +$8 vem da onda) */
+        /* $FFA6: common footer (the $3F does not call the $D06C: the +$8 comes from the wave) */
         enemy_d0cc(m, a0);
         if (m->ram[0xC104] & 0x02) {                       /* $FFAA */
             ga_write8(m, a0 + 0x64, 0x30);
@@ -10815,17 +10803,17 @@ static void enemy_type3F(GaMachine *m, u32 a0, u8 type) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipos $47/$48/$49 ($10D76/$10D94) — os inimigos "campeões" da cena 2 */
-/* (Stage 3). O $47 cria o efeito $28 no ARCADE (como o $40) e o init    */
-/* comum ($10D9C) dá HP $40, arte do setup da onda, animação $7C718 e   */
-/* a AI própria de 7 estados/13 ações ($10E20..$1167C).                  */
+/* Types $47/$48/$49 ($10D76/$10D94) — the "champions" enemies of scene 2 */
+/* (Stage 3). The $47 creates the effect $28 in ARCADE (like the $40) and the init    */
+/* common ($10D9C) gives HP $40, setup wave art, animation $7C718 and   */
+/* a AI itself of 7 states/13 actions ($10E20..$1167C).                  */
 /* ------------------------------------------------------------------ */
 
 static void enemy_47_action(GaMachine *m, u32 a0);
 static void enemy_47_state3(GaMachine *m, u32 a0);
 
-/* $11334 (ações $00/$04): caminhada — $B4E8 reinicia a animação $0, o
- * $C56C prende na faixa e o $CA0A integra. */
+/* $11334 (actions $00/$04): walk — $B4E8 restarts animation $0, the
+ * $C56C locks on the strip and the $CA0A integrates. */
 static void enemy_47_act0(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {      /* bset #7,$42 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10841,7 +10829,7 @@ static void enemy_47_act0(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);          /* $11368 bra $D0C6 */
 }
 
-/* $1136C (ação $08): golpe 1 — +$1 = $10, animação 4, som $AD. */
+/* $1136C (action $08): hit 1 — +$1 = $10, animation 4, sound $AD. */
 static void enemy_47_act2(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10861,7 +10849,7 @@ static void enemy_47_act2(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);          /* $113B4 bra $D0C6 */
 }
 
-/* $113B8 (ação $0C): golpe 2 — animação 6. */
+/* $113B8 (action $0C): hit 2 — animation 6. */
 static void enemy_47_act3(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10878,8 +10866,8 @@ static void enemy_47_act3(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);          /* $113EC bra $D0C6 */
 }
 
-/* $113F0 (ações $10/$14): atordoado — $10 quadros; com a vida zerada troca
- * o banco de som ($340A) e vai para o estado $14 (morte). */
+/* $113F0 (actions $10/$14): stunned — $10 frames; with life at zero swap
+ * the sound bank ($340A) and go to state $14 (death). */
 static void enemy_47_act45(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10893,7 +10881,7 @@ static void enemy_47_act45(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x56, (u16)(ga_read16(m, a0 + 0x56) - 1));
     if (ga_read16(m, a0 + 0x56) == 0) {        /* $11420 */
         if ((s8)m->ram[(a0 + 0x64) & 0xFFFF] > 0) {
-            ga_write8(m, a0 + 0x4C, 0x10);     /* $11428 volta a lutar */
+            ga_write8(m, a0 + 0x4C, 0x10);     /* $11428 fights again */
         } else {
             ga_sound_load_driver(m, 0x1E0E8u, 0x1F);   /* $11430/$11432 jsr $340A */
             ga_write8(m, a0 + 0x4C, 0x14);     /* $11438 morte */
@@ -10902,7 +10890,7 @@ static void enemy_47_act45(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);          /* $1143E bra $D0C6 */
 }
 
-/* $11442 (ação $18): salto/estocada aérea (+$34 = -4.0, +$2C dobrado). */
+/* $11442 (action $18): jump/air attack (+$34 = -4.0, +$2C doubled). */
 static void enemy_47_act6(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10938,8 +10926,8 @@ static void enemy_47_act6(GaMachine *m, u32 a0) {
     }
 }
 
-/* $114D6/$11534/$11592 (ações $1C/$20/$24): espera em duas fases — o
- * primeiro contador (+$56) liga +$4E bit6, o segundo (+$4F) liga o bit7. */
+/* $114D6/$11534/$11592 (actions $1C/$20/$24): waits in two phases — the
+ * first counter (+$56) sets +$4E bit6, the second (+$4F) sets bit7. */
 static void enemy_47_wait2(GaMachine *m, u32 a0, u16 d56, u8 d4f, u16 d12) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10967,7 +10955,7 @@ static void enemy_47_wait2(GaMachine *m, u32 a0, u16 d56, u8 d4f, u16 d12) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $1152C bra $D0C6 */
 }
 
-/* $115F0 (ação $28): espera longa ($28 quadros) e liga +$4E bit7. */
+/* $115F0 (action $28): long wait ($28 frames) and sets +$4E bit7. */
 static void enemy_47_actA(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -10983,14 +10971,14 @@ static void enemy_47_actA(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);          /* $11622 bra $D0C6 */
 }
 
-/* $11626 (ação $2C): publica a sub-ação $1B e reinicia a animação $14. */
+/* $11626 (action $2C): publishes sub-action $1B and restarts animation $14. */
 static void enemy_47_actB(GaMachine *m, u32 a0) {
     ga_write8(m, a0 + 0x43, 0x1B);             /* $11626 */
     ga_write16(m, a0 + 0x12, 0x0014);
     anim_tbl_reset(m, a0, 1);                  /* $11632 bra $D0C0 */
 }
 
-/* $11636 (ação $30): repõe a sub-ação e reinicia a animação 0. */
+/* $11636 (action $30): restores the sub-action and restarts animation 0. */
 static void enemy_47_actC(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11001,7 +10989,7 @@ static void enemy_47_actC(GaMachine *m, u32 a0) {
     anim_tbl_reset(m, a0, 1);                  /* $11650/$11654 bra $D0C0 */
 }
 
-/* $112F2: despacho das ações de $42 (o código É o byte offset ×4). */
+/* $112F2: dispatch of actions for $42 (the code is the byte offset ×4). */
 static void enemy_47_action(GaMachine *m, u32 a0) {
     u8 act = (u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F);
     switch (act) {
@@ -11034,7 +11022,7 @@ static void enemy_47_state0(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x4A, 0);
         return;
     }
-    {   /* $10E48: +$4F-- sem passar de 0 */
+    {   /* $10E48: +$4F-- without going below 0 */
         u8 v = m->ram[(a0 + 0x4F) & 0xFFFF];
         if (v != 0)                                  /* $10E4C subq.b / $10E4E bcs */
             m->ram[(a0 + 0x4F) & 0xFFFF] = (u8)(v - 1);
@@ -11059,9 +11047,9 @@ static void enemy_47_state0(GaMachine *m, u32 a0) {
     if (m->ram[(a1 + 3) & 0xFFFF] & 0x01)
         goto l_10F12;                                  /* $10EA2 bne */
     {
-        /* $10EA6-$10EC6: caixa $7F/$7D. O `bhi` do original nunca desvia
-         * (o $BBF8 devolve Z=1 no erro e C=1 no acerto): os dois caminhos
-         * caem no $10ED0, que exige +$48 bit7. Preservado como está. */
+        /* $10EA6-$10EC6: box $7F/$7D. The original `bhi` never deviates
+         * ($BBF8 returns Z=1 on error and C=1 on success): both paths
+         * fall through to $10ED0, which requires +$48 bit7. Preserved as is. */
         u16 d0 = (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01) ? 0x7D : 0x7F;
         (void)stage_hit_vs_box(m, a0, a1, d0);
     }
@@ -11183,7 +11171,7 @@ l_11002:
     enemy_47_action(m, a0);
 }
 
-/* $1107A (estado $08): executa a sequência da tabela $11658[+$4D]. */
+/* $1107A (state $08): executes the sequence from table $11658[+$4D]. */
 static void enemy_47_state2(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {      /* $1107A */
         u32 a2 = ga_read32(m, 0x11658u +
@@ -11222,8 +11210,8 @@ l_1110A:
     enemy_47_action(m, a0);
 }
 
-/* $11118 (estado $0C): levou golpe — escolhe o som/sub-ação pelo atacante,
- * desconta a vida e volta ao estado 0 (ou morre). */
+/* $11118 (state $0C): took a hit — chooses the sound/sub-action by the attacker,
+ * deducts life and returns to state 0 (or dies). */
 static void enemy_47_state3(GaMachine *m, u32 a0) {
     u32 a1;
     u8 d0, d2, d7 = 0;
@@ -11259,12 +11247,12 @@ l_11172:
     m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x40;            /* $11172 */
     m->ram[(a0 + 0x4E) & 0xFFFF] &= (u8)~0x40;
     a1 = ga_read32(m, a0 + 0x38);                      /* atacante */
-    d0 = m->ram[(a1 + 0x43) & 0xFFFF];                 /* ação dele */
-    d2 = m->ram[(a0 + 0x43) & 0xFFFF];                 /* ação própria */
+    d0 = m->ram[(a1 + 0x43) & 0xFFFF];                 /* his action */
+    d2 = m->ram[(a0 + 0x43) & 0xFFFF];                 /* own action */
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x02)              /* $1118A bit1 */
         goto l_11248;
-    if (d0 == 7) {                                     /* $11194: sub-ação 7 do
-                                                        * atacante não causa dano */
+    if (d0 == 7) {                                     /* $11194: sub-action 7 of
+                                                        * attacker does not cause damage */
         m->ram[(a0 + 0x4E) & 0xFFFF] |= 0x40;          /* $1119C */
         enemy_47_action(m, a0);                        /* $111A2 bra $112F2 */
         return;
@@ -11326,7 +11314,7 @@ l_11248:
     goto l_1123C;
 }
 
-/* $11258 (estado $10): espera com a animação $28; +$4E bit7 volta ao $04. */
+/* $11258 (state $10): wait with animation $28; +$4E bit7 returns to $04. */
 static void enemy_47_state4(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {      /* $11258 */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -11363,7 +11351,7 @@ static void enemy_47_state5(GaMachine *m, u32 a0) {
     enemy_kill_slot(m, a0, 1, 2);                      /* $112C2 bra $D104 */
 }
 
-/* $112CE (estado $18): volta a andar quando o alvo reentra na faixa ($CD1E). */
+/* $112CE (state $18): resumes walking when the target re-enters the lane ($CD1E). */
 static void enemy_47_state6(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {      /* $112CE */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -11376,7 +11364,7 @@ static void enemy_47_state6(GaMachine *m, u32 a0) {
     enemy_47_action(m, a0);
 }
 
-/* $10D76/$10D94: init e AI dos tipos $47/$48/$49 (Stage 3). */
+/* $10D76/$10D94: init e AI of types $47/$48/$49 (Stage 3). */
 static void enemy_type47(GaMachine *m, u32 a0, u8 type) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {               /* bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -11417,8 +11405,8 @@ static void enemy_type47(GaMachine *m, u32 a0, u8 type) {
     }
 }
 
-/* $B4EC: publica o quadro da animação pela tabela +$E/++$12 SEM zerar o
- * contador de quadro (+$14) — é o corpo do $B4E8, que faz `clr.b $14` antes. */
+/* $B4EC: publishes the animation frame table at +$E/++$12 without resetting the
+ * frame counter (+$14) — this is the body of $B4E8, which performs `clr.b $14` before. */
 static void anim_tbl_publish(GaMachine *m, u32 a0, int mirror) {
     u16 d0 = ga_read16(m, a0 + 0x12);
     u32 tbl = ga_read32(m, a0 + 0x0E);
@@ -11430,16 +11418,16 @@ static void anim_tbl_publish(GaMachine *m, u32 a0, int mirror) {
 
 /* ================================================================== */
 /* AI do chefe da cena final ($4A/$4B/$4C): 8 estados em $11726 e 15   */
-/* ações em $11DD4. Transliterada instrução a instrução contra a ROM;  */
-/* onde o original depende de flags "mortos" (um `move` seguido de      */
-/* `beq`, por exemplo) o flag é reproduzido explicitamente e anotado.  */
+/* actions in $11DD4. Transliterated instruction by instruction against the ROM;  */
+/* where the original relies on "dead" flags (a `move` followed by      */
+/* `beq`, for example) the flag is explicitly reproduced and annotated.  */
 /* ================================================================== */
 
 static void enemy_4a_action(GaMachine *m, u32 a0);   /* $11DD4 */
 static void enemy_4a_state3(GaMachine *m, u32 a0);   /* $11B40 */
 
-/* $11E1E (ações $00/$04): caminhada — o $C56C prende na faixa, o $C974 só
- * roda fora do "chão duro" (+$46 bit7) e o $CA0A integra. */
+/* $11E1E (actions $00/$04): walk — $C56C holds in the range, $C974 only
+ * rotates outside the "hard floor" (+$46 bit7) and $CA0A integrates. */
 static void enemy_4a_act0(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $11E1E */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11452,13 +11440,13 @@ static void enemy_4a_act0(GaMachine *m, u32 a0) {
         return;
     }
     enemy_c56c(m, a0);                                 /* $11E48 */
-    if (!(m->ram[(a0 + 0x46) & 0xFFFF] & 0x80))        /* $11E4C: senão dois nops */
+    if (!(m->ram[(a0 + 0x46) & 0xFFFF] & 0x80))        /* $11E4C: else two nops */
         enemy_c974(m, a0);                             /* $11E5A */
     enemy_ca0a(m, a0);                                 /* $11E5E */
     (void)anim_tbl_advance(m, a0, 1);                  /* $11E62 bra $D0C6 */
 }
 
-/* $11E66 (ação $08): passo de aproximação — zera +$30 e quadruplica +$2C. */
+/* $11E66 (action $08): approach step — zero +$30 and quadruple +$2C. */
 static void enemy_4a_act2(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $11E66 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11478,8 +11466,8 @@ static void enemy_4a_act2(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $11EB4 bra $D0C6 */
 }
 
-/* $11EB8 (ação $0C): golpe com janela do $D17A; ao acertar (+$4E bit5) o
- * contra-ataque vai para +$51 = 3/4 conforme o lado, senão limpa +$4D. */
+/* $11EB8 (action $0C): hit with window of $D17A; on hit (+$4E bit5) the
+ * counterattack goes to +$51 = 3/4 according to the side, otherwise clears +$4D. */
 static void enemy_4a_act3(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $11EB8 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11512,8 +11500,8 @@ static void enemy_4a_act3(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $11F1A bra $D0C6 */
 }
 
-/* $11F1E (ação $10): cospe os projéteis $52/$54 (ou o $61 no tipo $CC) pelo
- * slot livre do $8820, um por quadro enquanto +$4F desce. */
+/* $11F1E (action $10): spits out projectiles $52/$54 (or $61 in type $CC) through
+ * the free slot of $8820, one per frame while +$4F descends. */
 static void enemy_4a_act4(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $11F1E */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11535,7 +11523,7 @@ static void enemy_4a_act4(GaMachine *m, u32 a0) {
         return;
     }
     m->ram[(a0 + 0x4F) & 0xFFFF]--;                    /* $11F64 */
-    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x04) {         /* $11F68 já disparou */
+    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x04) {         /* $11F68 has already fired */
         (void)anim_tbl_advance(m, a0, 1);              /* $12024 bra $D0C6 */
         return;
     }
@@ -11561,7 +11549,7 @@ static void enemy_4a_act4(GaMachine *m, u32 a0) {
         d3 = ga_read16(m, a0 + 0x24);                  /* $11FE8 */
         {
             u32 a5 = magic_free_580(m);                /* $11FEC jsr $8820 */
-            ga_write8(m, a5, d0);                      /* $11FF2 só o byte do tipo */
+            ga_write8(m, a5, d0);                      /* $11FF2 only the type byte */
             ga_write16(m, a5 + 0x1C, d1);              /* $11FF4 */
             ga_write16(m, a5 + 0x20, d2);              /* $11FF8 */
             ga_write16(m, a5 + 0x24, d3);              /* $11FFC */
@@ -11591,10 +11579,10 @@ static void enemy_4a_act4(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $12024 bra $D0C6 */
 }
 
-/* $12028 (ação $14): o feitiço do chefe — arma as travas da magia ($7130) e
- * escolhe o objeto do slot $D500 pelo canal escolhido em +$4D: tipo $09/$28,
- * $0F/$08 ou $14/$10. Se a magia ainda estiver travada (+$C104 bit3), só
- * desfaz a armação. */
+/* $12028 (action $14): boss spell — disables magic locks ($7130) and
+ * selects the object in slot $D500 via the selected channel in +$4D: type
+ * $09/$28, $0F/$08 or $14/$10. If the spell is still locked (+$C104 bit3),
+ * it only undoes the setup. */
 static void enemy_4a_act5(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $12028 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11636,8 +11624,8 @@ static void enemy_4a_act5(GaMachine *m, u32 a0) {
     anim_tbl_publish(m, a0, 1);                        /* $120A2 jmp $B4EC */
 }
 
-/* $120A8 (ação $18): espera de 16 quadros; no fim decide entre voltar a lutar
- * (+$4C=$10) ou morrer (+$4C=$18, com o banco de som $40). */
+/* $120A8 (action $18): wait for 16 frames; at the end decide between fighting again
+ * (+$4C=$10) or dying (+$4C=$18, with sound bank $40). */
 static void enemy_4a_act6(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $120A8 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11652,7 +11640,7 @@ static void enemy_4a_act6(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x56, (u16)(ga_read16(m, a0 + 0x56) - 1));   /* $120D2 */
     if (ga_read16(m, a0 + 0x56) == 0) {                /* $120D6 bne → $120F4 */
         if ((s8)m->ram[(a0 + 0x64) & 0xFFFF] > 0) {
-            ga_write8(m, a0 + 0x4C, 0x14);             /* $120DE volta ao estado $14 */
+            ga_write8(m, a0 + 0x4C, 0x14);             /* $120DE returns to state $14 */
         } else {
             ga_write8(m, a0 + 0x4C, 0x18);             /* $120E6 morte */
             ga_sound_load_driver(m, 0x1E0E8u, 0x40);   /* $120EC/$120EE jsr $340A (d7 = $40) */
@@ -11661,8 +11649,8 @@ static void enemy_4a_act6(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $120F4 bra $D0C6 */
 }
 
-/* $120F8 (ação $1C): o salto de morte — no tipo $CB com a vida zerada solta o
- * tipo $55 (a "alma") e cai com +$34 = -4.0 e +$2C dobrado. */
+/* $120F8 (action $1C): the death jump — with type $CB and life at zero, it releases
+ * type $55 (the "soul") and falls with +$34 = -4.0 and +$2C doubled. */
 static void enemy_4a_act7(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $120F8 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11713,8 +11701,8 @@ static void enemy_4a_act7(GaMachine *m, u32 a0) {
     }
 }
 
-/* $121E0/$1223C/$12298 (ações $20/$24/$28): espera em duas fases — o primeiro
- * contador (+$56) liga +$4E bit6, o segundo (+$4F) liga o bit7. */
+/* $121E0/$1223C/$12298 (actions $20/$24/$28): waits in two phases — the first
+ * counter (+$56) sets bit6, the second (+$4F) sets bit7. */
 static void enemy_4a_wait2(GaMachine *m, u32 a0, u16 d56, u8 d4f, u16 d12) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $121E0/$1223C/$12298 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11748,7 +11736,7 @@ static void enemy_4a_wait2(GaMachine *m, u32 a0, u16 d56, u8 d4f, u16 d12) {
     (void)anim_tbl_advance(m, a0, 1);                  /* bra $D0C6 */
 }
 
-/* $122F4 (ação $2C): espera longa ($28 quadros) e liga +$4E bit7. */
+/* $122F4 (action $2C): long wait ($28 frames) and sets +$4E bit7. */
 static void enemy_4a_actA(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $122F4 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11765,15 +11753,15 @@ static void enemy_4a_actA(GaMachine *m, u32 a0) {
     (void)anim_tbl_advance(m, a0, 1);                  /* $12324 bra $D0C6 */
 }
 
-/* $12328 (ação $30): publica a sub-ação $1B e reinicia a animação $18. */
+/* $12328 (action $30): publishes sub-action $1B and restarts animation $18. */
 static void enemy_4a_actB(GaMachine *m, u32 a0) {
     ga_write8(m, a0 + 0x43, 0x1B);                     /* $12328 */
     ga_write16(m, a0 + 0x12, 0x18);                    /* $1232E */
     anim_tbl_reset(m, a0, 1);                          /* $12334 bra $D0C0 */
 }
 
-/* $12338 (ação $34): repõe sub-ação/direção e reinicia a animação 0. No fim
- * do init o original cai no $D0C0 (reinício), não no $D0C6 — preservado. */
+/* $12338 (action $34): restores sub-action/direction and restarts animation 0. At the end
+ * of init the original falls into $D0C0 (restart), not $D0C6 — preserved. */
 static void enemy_4a_actC(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {       /* $12338 */
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -11786,13 +11774,13 @@ static void enemy_4a_actC(GaMachine *m, u32 a0) {
     anim_tbl_reset(m, a0, 1);                          /* $12362 bra $D0C0 */
 }
 
-/* $12366 (ação $38): só troca o índice da tabela de animação ($2C). */
+/* $12366 (action $38): only swaps the index of the animation table ($2C). */
 static void enemy_4a_actD(GaMachine *m, u32 a0) {
     ga_write16(m, a0 + 0x12, 0x2C);                    /* $12366 */
     anim_tbl_reset(m, a0, 1);                          /* $1236C bra $D0C0 */
 }
 
-/* $11DD4: despacho das 15 ações do +$42 (mascarado com $7F). */
+/* $11DD4: dispatch of the 15 shares of +$42 (masked with $7F). */
 static void enemy_4a_action(GaMachine *m, u32 a0) {
     u8 act = (u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F); /* $11DD4..$11DE0 */
 
@@ -11817,10 +11805,10 @@ static void enemy_4a_action(GaMachine *m, u32 a0) {
     }
 }
 
-/* $11754 (estado $00): persegue, escolhe o alvo e decide o golpe. É a
- * máquina mais rica do chefe: testa a caixa de ataque ($BBF8), a faixa de X
- * ($CC96) e a distância ($CF86), pode ligar o "teleporte" (+$4C=$08 com a
- * sub-ação $00) ou devolver ao estado $04 quando nenhum alvo está de pé. */
+/* $11754 (state $00): pursues, selects the target, and decides the attack. It is the
+ * richest machine of the boss: tests the attack box ($BBF8), the X range
+ * ($CC96), and the distance ($CF86), can enable "teleport" (+$4C=$08 with
+ * sub-action $00) or revert to state $04 when no target is standing. */
 static void enemy_4a_state0(GaMachine *m, u32 a0) {
     u32 a1 = 0;
 
@@ -11866,7 +11854,7 @@ static void enemy_4a_state0(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x58, a1);                      /* $117EE/$117F0 */
     if (!stage_hit_vs_box(m, a0, a1,                   /* $117F4..$11806 jsr $BBF8 */
                           (m->ram[(a0 + 0x44) & 0xFFFF] & 0x01) ? 0xA5 : 0xA6))
-        goto l_118D8;                                  /* $1180C bcc (sem carry) */
+        goto l_118D8;                                  /* $1180C bcc (without carry) */
     m->ram[(a0 + 0x4D) & 0xFFFF] = 0;                  /* $11816 */
 l_1181A:
     m->ram[(a0 + 0x48) & 0xFFFF] &= (u8)~0xC0;         /* $1181A/$11820 bits 6,7 */
@@ -11894,7 +11882,7 @@ l_1184A:
     ga_write8(m, a0 + 0x4D, 1);                        /* $11866 */
     m->ram[(a0 + 0x4E) & 0xFFFF] &= (u8)~0x02;         /* $1186C */
     ga_write32(m, a0 + 0x58, a1);                      /* $11872/$11874 */
-    goto l_1181A;                                      /* $11878 (não limpa +$4D) */
+    goto l_1181A;                                      /* $11878 (does not clear +$4D) */
 l_1187A:
     if (!(m->ram[(a0 + 0x46) & 0xFFFF] & 0x10)) {      /* $1187A btst #4,$46 */
         if (enemy_d052(m, a0, a1) < 0)                 /* $11882 blt $118D8 */
@@ -11958,8 +11946,8 @@ l_118D8:
 l_11914:
         (void)z;
         ga_write8(m, a0 + 0x4C, 0x04);                 /* $11914 move.b #$4,$4c */
-        /* $1191A bne.w $11DD4: o move.b acabou de pôr Z = 0 (valor 4), então
-         * o desvio é SEMPRE tomado. */
+        /* $1191A bne.w $11DD4: the move.b just set Z = 0 (value 4), so
+         * the branch is ALWAYS taken. */
         enemy_4a_action(m, a0);
         return;
     }
@@ -11967,7 +11955,7 @@ l_1191E:
     {
         u16 old4a = ga_read16(m, a0 + 0x4A);
         ga_write16(m, a0 + 0x4A, (u16)(old4a - 1));    /* $1191E subq.w #1,$4a (grava sempre) */
-        if (old4a == 0) {                              /* $11922 bcc não tomado → borrow */
+        if (old4a == 0) {                              /* $11922 bcc not taken → borrow */
             ga_write16(m, a0 + 0x4A, 2);               /* $11924 */
             enemy_cd40(m, a0, a1);                     /* $1192A bsr $CD40 */
         }
@@ -11977,8 +11965,8 @@ l_1191E:
     enemy_4a_action(m, a0);                            /* $1193A bra $11DD4 */
 }
 
-/* $1193E (estado $04): investida — testa a caixa de golpe ($BBC6) e volta ao
- * perseguidor quando o alvo foge para fora da faixa. */
+/* $1193E (state $04): attack — tests the hitbox ($BBC6) and returns to
+ * the pursuer when the target flees outside the strip. */
 static void enemy_4a_state1(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $1193E */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -11996,7 +11984,7 @@ static void enemy_4a_state1(GaMachine *m, u32 a0) {
     }
     if ((m->ram[0xD000] != 0 && !(m->ram[0xD002] & 0x08)) ||
         (m->ram[0xD080] != 0 && !(m->ram[0xD082] & 0x08))) {
-        goto l_119BE;                                 /* $1198C/$119B6: P caído */
+        goto l_119BE;                                 /* $1198C/$119B6: P dropped */
     }
     if (ga_read8(m, a0 + 0x42) != 0xB4)                /* $119AA cmpi #$b4 */
         ga_write8(m, a0 + 0x42, 0x34);                 /* $119B4 */
@@ -12034,9 +12022,9 @@ l_119BE:
     enemy_4a_action(m, a0);                            /* $11A32 bra $11DD4 */
 }
 
-/* $11A36 (estado $08): executa a sequência guardada em +$4D; no meio dela o
- * chefe pode "sumir" (bclr #7,$2) e reescolher, e o tipo $CB copia a paleta
- * de $C040 para $C0C0 com o pedido de upload ($C17C bit0). */
+/* $11A36 (state $08): executes the sequence stored in +$4D; in the middle the
+ * boss can "disappear" (bclr #7,$2) and reselect, and the type $CB copies the
+ * palette from $C040 to $C0C0 with the upload request ($C17C bit0). */
 static void enemy_4a_state2(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $11A36 */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -12123,8 +12111,8 @@ l_11AF8:
     enemy_4a_action(m, a0);                            /* $11AF8 bra $11DD4 */
 }
 
-/* $11B40 (estado $0C): levou golpe — escolhe o som/sub-ação pelo atacante,
- * desconta a vida e volta para a ação; com +$3 bit1 usa o dano de +$7. */
+/* $11B40 (state $0C): took a hit — chooses sound/sub-action by attacker,
+ * deducts life and returns to action; with +$3 bit1 uses +$7 damage. */
 static void enemy_4a_state3(GaMachine *m, u32 a0) {
     u32 a1;
     u8 d0, d2, d7 = 0;
@@ -12142,9 +12130,9 @@ state_top:
         ga_write8(m, a0 + 0x4C, 0x0C);                 /* $11B64 */
         goto state_top;                                /* $11B6A bra $11B40 */
     }
-    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x80)           /* $11B6C: o `beq` de
-                                                        * $11B7C é morto (move não
-                                                        * altera flags) — preservado */
+    if (m->ram[(a0 + 0x4E) & 0xFFFF] & 0x80)           /* $11B6C: the `beq` of
+                                                        * $11B7C is killed (move does
+                                                        * not alter flags) — preserved */
         ga_write8(m, a0 + 0x4C, 0x00);                 /* $11B76 */
     if (!(m->ram[(a0 + 0x4E) & 0xFFFF] & 0x40)) {      /* $11B80 beq $11DD4 */
         enemy_4a_action(m, a0);
@@ -12159,12 +12147,12 @@ l_11B9A:
     m->ram[(a0 + 3) & 0xFFFF] &= (u8)~0x40;            /* $11B9A */
     m->ram[(a0 + 0x4E) & 0xFFFF] &= (u8)~0x40;         /* $11BA0 */
     a1 = ga_read32(m, a0 + 0x38);                      /* $11BA6 atacante */
-    d0 = m->ram[(a1 + 0x43) & 0xFFFF];                 /* $11BAA ação dele */
-    d2 = m->ram[(a0 + 0x43) & 0xFFFF];                 /* $11BAE ação própria */
+    d0 = m->ram[(a1 + 0x43) & 0xFFFF];                 /* $11BAA his action */
+    d2 = m->ram[(a0 + 0x43) & 0xFFFF];                 /* $11BAE own action */
     if (m->ram[(a0 + 3) & 0xFFFF] & 0x02)              /* $11BB2 bne $11C6C */
         goto l_11C6C;
-    if (d0 == 7) {                                     /* $11BBC: sub-ação 7 do
-                                                        * atacante não causa dano */
+    if (d0 == 7) {                                     /* $11BBC: sub-action 7 of
+                                                        * attacker does not cause damage */
         m->ram[(a0 + 0x4E) & 0xFFFF] |= 0x40;          /* $11BC4 */
         enemy_4a_action(m, a0);                        /* $11BCA bra $11DD4 */
         return;
@@ -12231,9 +12219,9 @@ l_11C6C:
     goto l_11C60;
 }
 
-/* $11C7C (estado $10): contagem de 64 quadros × 2; no fim apaga a paleta do
- * chefe ($2FA2 com d0=$F, d1=$20, d2=5), cria o efeito $27/$02 e vai ao
- * estado $04. O bit7 de +$2 (escondido) é desligado no caminho. */
+/* $11C7C (state $10): 64 frames × 2 counter; at the end clears the boss palette
+ * ($2FA2 with d0=$F, d1=$20, d2=5), creates the $27/$02 effect and goes to
+ * state $04. The bit7 of +$2 (hidden) is turned off along the way. */
 static void enemy_4a_state4(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $11C7C */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -12264,8 +12252,8 @@ static void enemy_4a_state4(GaMachine *m, u32 a0) {
     enemy_4a_action(m, a0);                            /* $11CD2 bra $11DD4 */
 }
 
-/* $11D36 (estado $14): espera o golpe final (+$4E bit7) ou cai no estado $0C/
- * $04 quando é atingido. */
+/* $11D36 (state $14): waits for the final hit (+$4E bit7) or falls into state $0C/
+ * $04 when hit. */
 static void enemy_4a_state5(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $11D36 */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -12285,9 +12273,9 @@ static void enemy_4a_state5(GaMachine *m, u32 a0) {
     enemy_4a_action(m, a0);                            /* $11D76 bra $11DD4 */
 }
 
-/* $11D7A (estado $18): morte — pisca (+$2 bit7) por 100 quadros ($300 no tipo
- * $CB), avisa o contador de inimigos ($C26C) e mata; o tipo $CB fica vivo até
- * o fim da contagem. */
+/* $11D7A (state $18): death — blink (+$2 bit7) for 100 frames ($300 in type
+ * $CB), notifies the enemy counter ($C26C) and kills; type $CB remains alive until
+ * the end of the count. */
 static void enemy_4a_state6(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $11D7A */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -12313,9 +12301,8 @@ static void enemy_4a_state6(GaMachine *m, u32 a0) {
     ga_object_kill(m, a0);                             /* $11DCE jmp $B41C */
 }
 
-/* $11CD6 (estado $1C): o "salto" de 80 quadros × 2; na segunda vez repõe a
- * arte (+$8=$190, animação 0) e no fim carrega o Nemesis $5FC1A na VRAM com
- * o comando $59000000 — o original SAI sem passar pelo despacho de ações. */
+/* $11CD6 (state $1C): the "jump" of 80 frames × 2; on the second pass it restores the art (+$8=$190, animation 0) and at the end loads the Nemesis $5FC1A into VRAM with
+ * the command $59000000 — the original exits without going through the dispatch. */
 static void enemy_4a_state7(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x4C) & 0xFFFF] & 0x80)) {       /* $11CD6 */
         m->ram[(a0 + 0x4C) & 0xFFFF] |= 0x80;
@@ -12341,14 +12328,14 @@ static void enemy_4a_state7(GaMachine *m, u32 a0) {
     ga_vdp_ctrl(m, 0x5900);                            /* $11D22 move.l #$59000000,$c00004 */
     ga_vdp_ctrl(m, 0x0000);
     magic_nemesis_to_vdp(m, 0x5FC1Au);                 /* $11D28 jsr $2E60 */
-    /* $11D30 rts — este quadro NÃO despacho as ações. */
+    /* $11D30 rts — this frame does NOT dispatch the actions. */
 }
 
 /* ================================================================== */
-/* Projéteis do chefe final: $52/$54 ($12E90/$12EA4), $53 ($13450),    */
-/* $55 ($134AE) e $61 ($13366). Apoios: $CCCE/$CCEA (borda da tela),   */
-/* $BEF2/$BECE (caixa contra P1/P2), $BFBC (bloco sob os pés) e        */
-/* $13226/$13230/$1324E (velocidade pela mira do dono, via $BA4C).     */
+/* Final boss projectiles: $52/$54 ($12E90/$12EA4), $53 ($13450),    */
+/* $55 ($134AE) and $61 ($13366). Supports: $CCCE/$CCEA (screen edge),   */
+/* $BEF2/$BECE (anti-P1/P2 box), $BFBC (block under feet) and        */
+/* $13226/$13230/$1324E (speed via owner's sight, via $BA4C).     */
 /* ================================================================== */
 
 /* $CCCE: carry = fora da faixa de X ($70..$1CF). */
@@ -12371,10 +12358,10 @@ static int obj_52_out_xy(GaMachine *m, u32 a0) {
     return 0;                                        /* $CD1A */
 }
 
-/* $BEF2: caixa do objeto a0 contra a tabela de 4 palavras que mora 0x180
- * bytes ANTES do objeto a3 (`lea -$180(a3),a2`). d4 = tolerância de
- * profundidade (+$20). Todas as comparações são sem sinal, como os
- * `bhi/bcs` originais. Devolve carry (1) quando há sobreposição. */
+/* $BEF2: object box a0 against the 4-word table residing 0x180
+ * bytes BEFORE object a3 (`lea -$180(a3),a2`). d4 = depth tolerance
+ * (+$20). All comparisons are unsigned, as the original `bhi/bcs`.
+ * Returns carry (1) when there is overlap. */
 static int enemy_bef2_box(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     s16 dd = (s16)(ga_read16(m, a3 + 0x20) - ga_read16(m, a0 + 0x20));
     u16 ad = (u16)((dd < 0) ? -dd : dd);
@@ -12396,23 +12383,23 @@ static int enemy_bef2_box(GaMachine *m, u32 a0, u32 a3, u16 d4) {
     d0 = (u16)(ga_read16(m, a0 + 0x18) + ga_read16(m, a1));       /* $BF2A add.w (a1)+,d0 */
     if (d0 > ga_read16(m, a2))                                   /* $BF2E bhi */
         return 0;
-    /* $BF30 `add.w (a1),d0` usa o QUARTO par da tabela: os três `(a1)+`
-     * de cima já deixaram a1 em base+6. Correção desta rodada -- antes o C
-     * relia base+4 e a caixa do eixo Y nunca fechava. */
+    /* $BF30 `add.w (a1),d0` uses the upper half of the table: the three `(a1)+`
+     * from above already left a1 at base+6. Correction for this round -- previously C
+     * relied on base+4 and the Y-axis box never closed. */
     d0 = (u16)(d0 + ga_read16(m, a1 + 2));                        /* $BF30 add.w (a1),d0 */
     if (d0 < ga_read16(m, a2 + 2))                               /* $BF34 bcs */
         return 0;
     return 1;                                                    /* $BF36 move.w #$1,ccr */
 }
 
-/* $BECE: caixa contra os jogadores ativos ($C105 bit1 = P1, bit4 = P2).
- * Devolve o jogador escolhido em *pa3 (é nele que o chamador grava) e 1
- * quando a sobreposição aconteceu (carry). */
+/* $BECE: box against active players ($C105 bit1 = P1, bit4 = P2).
+ * Returns the chosen player in *pa3 (it's the one the caller writes to) and 1
+ * when an overlap occurred (carry). */
 static int enemy_bece_any(GaMachine *m, u32 a0, u16 d4, u32 *pa3) {
     if (m->ram[0xC105] & 0x02) {                     /* $BECE btst #1,$c105 */
         *pa3 = 0xFFD000u;                            /* $BED6 lea $d000.w,a3 */
         if (enemy_bef2_box(m, a0, *pa3, d4))         /* $BEDA bsr $BEF2 */
-            return 1;                                /* $BEDE bcs → rts com C=1 */
+            return 1;                                /* $BEDE bcs → rts with C=1 */
     }
     if (!(m->ram[0xC105] & 0x10))                    /* $BEE0/$BEE6 beq $BEF0 */
         return 0;
@@ -12420,8 +12407,8 @@ static int enemy_bece_any(GaMachine *m, u32 a0, u16 d4, u32 *pa3) {
     return enemy_bef2_box(m, a0, *pa3, d4);          /* $BEEC bsr $BEF2 */
 }
 
-/* $BFBC: atributo do bloco em (+$20,+1C) com deslocamento (d2,d3) e o
- * `cmp.w $24(a0),d7` que fecha a rotina. Devolve carry = d7 < +$24. */
+/* $BFBC: block attribute at (+$20,+1C) with offset (d2,d3) and the
+ * `cmp.w $24(a0),d7` that closes the routine. Returns carry = d7 < +$24. */
 static int obj_bfbc_block(GaMachine *m, u32 a0, s16 d2, s16 d3) {
     u16 d7 = ga_stage_block_word(m, ga_read16(m, a0 + 0x20),      /* $BFBC..$BFC8 */
                                  ga_read16(m, a0 + 0x1C), d2, d3);
@@ -12429,8 +12416,8 @@ static int obj_bfbc_block(GaMachine *m, u32 a0, s16 d2, s16 d3) {
     return d7 < ga_read16(m, a0 + 0x24) ? 1 : 0;                  /* $BFD0 cmp */
 }
 
-/* $13226/$13230/$13234: velocidade 16.16 do projétil do chefe apontando
- * para o alvo do dono (d5 = escala do $BA4C). Devolve d0 (+$30) e d1 (+$2C). */
+/* $13226/$13230/$13234: 16.16 speed of the boss projectile pointing
+ * at the owner's target (d5 = scale of $BA4C). Returns d0 (+$30) and d1 (+$2C). */
 static void obj_52_vel_from_owner(GaMachine *m, u32 a0, int grand, u8 d5,
                                   u32 *pd0, u32 *pd1) {
     u32 a5 = ga_read32(m, a0 + 0x60);                /* $1322A/$13230 */
@@ -12448,9 +12435,9 @@ static void obj_52_vel_from_owner(GaMachine *m, u32 a0, int grand, u8 d5,
     *pd1 = d1;
 }
 
-/* $1324E: segundo estágio do fogo do chefe (+$5C = $C): persegue o alvo do
- * dono, solta os $53 quando +$4F esgota e, ao tocar o chão ou sair da tela,
- * avisa o dono (bclr #2,$4e) e morre. */
+/* $1324E: second stage of the boss's fire (+$5C = $C): chases the target of
+ * the owner, releases the $53 when +$4F is depleted, and upon touching the
+ * ground or leaving the screen, notifies the owner (bclr #2,$4e) and dies. */
 static void obj_52_phase2(GaMachine *m, u32 a0) {
     u32 a3 = ga_read32(m, a0 + 0x60);                         /* $1324E */
 
@@ -12463,9 +12450,9 @@ static void obj_52_phase2(GaMachine *m, u32 a0) {
             u32 dv = d0, d1v;
 
             ga_write16(m, a0 + 0x56, (u16)(d0 - 1));            /* $13260 move.w d0,$56 */
-            /* O `bne` de $13264 vem do `subq.b`, isto é, testa só o BYTE
-             * baixo. Comparar a palavra inteira faria +$56 = $0101 pular o
-             * disparo da segunda fase. */
+            /* The `bne` of $13264 comes from `subq.b`, that is, it tests only the
+             * low BYTE. Comparing the whole word would make +$56 = $0101 skip
+             * the second-stage dispatch. */
             if ((u8)d0 != 1)                                    /* $13264 bne $1328E */
                 goto l_1328E;
             obj_52_vel_from_owner(m, a0, 1, 4, &dv, &d1v);      /* $13266/$13268 d5=4 */
@@ -12479,7 +12466,7 @@ static void obj_52_phase2(GaMachine *m, u32 a0) {
 
             obj_52_vel_from_owner(m, a0, 1, 8, &dv, &d1v);
             ga_write32(m, a0 + 0x30, dv);                        /* $1328A move.l d0,$30 */
-            (void)d1v;                                          /* o 68k descarta d1 aqui */
+            (void)d1v;                                          /* the 68k discards d1 here */
         }
     }
 l_1328E:
@@ -12507,7 +12494,7 @@ l_132BE:
             goto l_1330E;
         }
     }
-    {                                                           /* $132E8: bloco sob os pés */
+    {                                                           /* $132E8: block underfoot */
         s16 d2 = (s16)0xFFFC, d3 = (s16)0xFFF8;                 /* $132E8 moveq #$fc,d2 (= -4) */
 
         if (!(m->ram[(a0 + 0x44) & 0xFFFF] & 0x01))             /* $132EC bne $132F8 */
@@ -12550,13 +12537,13 @@ l_1330E:                                                         /* $1330E */
     ga_sound_sfx(m, 0xA6);                                         /* $13350/$13352 d7=$A6 */
 }
 
-/* $12EB4: init comum dos $52/$54 (o +$5C já foi posto pelo chamador). */
+/* $12EB4: common init for $52/$54 (the +$5C has already been set by the caller). */
 static void obj_52_init(GaMachine *m, u32 a0) {
     ga_write8(m, a0 + 0x17, 0x40);                                /* $12EB4 */
-    ga_write32(m, a0 + 0x0E, 0x0005FB1Cu);                         /* $12EBA arte das chamas */
+    ga_write32(m, a0 + 0x0E, 0x0005FB1Cu);                         /* $12EBA art of the flames */
     ga_write32(m, a0 + 0x6C, 0x00040252u);                          /* $12EC2 caixa */
-    ga_write16(m, a0 + 0x7C, 0x000C);                               /* $12ECA espelho da animação */
-    ga_write16(m, a0 + 0x08, 0x00C8);                               /* $12ED0 quadro da animação */
+    ga_write16(m, a0 + 0x7C, 0x000C);                               /* $12ECA animation mirror */
+    ga_write16(m, a0 + 0x08, 0x00C8);                               /* $12ED0 animation frame */
     if (m->ram[(a0 + 0x4C) & 0xFFFF] == 0) {                        /* $12ED6 bne $12F04 */
         u32 p = 0x5FBF8u;                                           /* $12EDC lea $5fbf8,a6 */
 
@@ -12568,7 +12555,7 @@ static void obj_52_init(GaMachine *m, u32 a0) {
         anim_tbl_reset(m, a0, 1);                                   /* $12F00 bra $D0C0 */
         return;
     }
-    {                                                               /* $12F04: velocidade pelo +$4C */
+    {                                                               /* $12F04: speed via +$4C */
         u32 d0 = 0xFFFE0000u, d1 = 0x00020000u;
 
         if (m->ram[(a0 + 0x4C) & 0xFFFF] != 1) {                    /* $12F10 beq $12F6C */
@@ -12594,7 +12581,7 @@ static void obj_52_init(GaMachine *m, u32 a0) {
         ga_write32(m, a0 + 0x30, d0);                               /* $12F6C */
         ga_write32(m, a0 + 0x2C, d1);                               /* $12F70 */
     }
-    ga_write8(m, a0 + 0x5C, 0x0C);                                  /* $12F74 entra no estágio 2 */
+    ga_write8(m, a0 + 0x5C, 0x0C);                                  /* $12F74 enters stage 2 */
     ga_write8(m, a0 + 0x4F, 0x08);                                  /* $12F7A */
     ga_write16(m, a0 + 0x56, 0x28);                                 /* $12F80 */
     {
@@ -12615,7 +12602,7 @@ static void obj_52_init(GaMachine *m, u32 a0) {
     anim_tbl_reset(m, a0, 1);                                       /* $12FB4 bra $D0C0 */
 }
 
-/* $12FB8: quadro vivo do fogo do chefe ($52/$54). */
+/* $12FB8: live frame of the boss's fire ($52/$54). */
 static void obj_52_run(GaMachine *m, u32 a0) {
     if (m->ram[(a0 + 0x5C) & 0xFFFF] == 0x0C) {                     /* $12FB8 beq $1324E */
         obj_52_phase2(m, a0);
@@ -12744,15 +12731,15 @@ l_13126:
             goto l_1316A;
         }
     }
-    {                                                                   /* $1314A: bloco sob os pés */
+    {                                                                   /* $1314A: block underfoot */
         s16 d2 = 0, d3 = (s16)0xFFF8;
 
         if (!(m->ram[(a0 + 0x44) & 0xFFFF] & 0x01))                     /* $1314E bne $1315A */
             d3 = 0x0008;
-        /* $BFBC devolve carry quando d7 < +$24(a0); o `bcc.w $131D0` de
-         * $13166 pula para $131D0 justamente QUANDO NAO ha carry. Correção
-         * desta rodada: o teste estava invertido e o impacto acontecia no
-         * ar, enquanto o voo livre acontecia em cima do bloco. */
+        /* $BFBC returns carry when d7 < +$24(a0); the `bcc.w $131D0` from
+         * $13166 jumps to $131D0 precisely WHEN there is NO carry. Fix for
+         * this round: the test was inverted and the impact occurred in the
+         * air, while the free flight happened above the block. */
         if (obj_bfbc_block(m, a0, d2, d3))                              /* $13166 bcs → $1316A */
             goto l_1316A;
     }
@@ -12815,8 +12802,8 @@ l_131E8:
     ga_object_kill(m, a0);                                                   /* $13220 jmp $B41C */
 }
 
-/* $12E90/$12EA4 (tipos $52/$54): as chamas que o chefe cospe. O +$5C vale
- * $A no $52 e $B no $54 — é ele que escolhe os caminhos do $12FB8. */
+/* $12E90/$12EA4 (types $52/$54): the flames that the boss spits. The +$5C is worth
+ * $A in $52 and $B in $54 — it is he who chooses the paths of the $12FB8. */
 static void enemy_type52(GaMachine *m, u32 a0, u8 type) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                        /* bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -12828,7 +12815,7 @@ static void enemy_type52(GaMachine *m, u32 a0, u8 type) {
     obj_52_run(m, a0);                                           /* $12FB8 */
 }
 
-/* $13450 (tipo $53): a faísca que o fogo solta — 24 quadros e morre. */
+/* $13450 (type $53): the spark the fire releases — 24 frames and dies. */
 static void enemy_type53(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                         /* $13450 bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -12856,15 +12843,15 @@ static void enemy_type53(GaMachine *m, u32 a0) {
     ga_object_kill(m, a0);                                          /* $134A4 jmp $B41C */
 }
 
-/* $134AE (tipo $55): a "alma" que o chefe $CB solta ao morrer — cai com
- * gravidade (+$34 16.16, +$400 por quadro), gruda no X do dono e no fim
- * decodifica o Nemesis $75150 na VRAM $5900 (a arte da explosão). */
+/* $134AE (type $55): the "soul" that the boss $CB releases upon death — falls with
+ * gravity (+$34 16.16, +$400 per frame), sticks to the owner's X and at the end
+ * decodes the Nemesis $75150 in VRAM $5900 (the explosion art). */
 static void enemy_type55(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                            /* $134AE bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
         m->stage_enemy_inits++;
         ga_write8(m, a0 + 0x17, 0x20);                               /* $134B6 prioridade */
-        ga_write32(m, a0 + 0x0E, 0x00074FC8u);                        /* $134BC animação */
+        ga_write32(m, a0 + 0x0E, 0x00074FC8u);                        /* $134BC animation */
         ga_write16(m, a0 + 0x7C, 0x0008);                             /* $134C4 */
         ga_write16(m, a0 + 0x08, 0x00C8);                             /* $134CA */
         ga_write16(m, a0 + 0x56, 0x00D4);                             /* $134D0 contador */
@@ -12901,9 +12888,9 @@ static void enemy_type55(GaMachine *m, u32 a0) {
     }
 }
 
-/* $13366 (tipo $61): o golpe final do feitiço do chefe — dano $8, caixa
- * contra os jogadores ($BECE) e, sem chão ou com +$4F esgotado, avisa o
- * dono (bclr #2,$4e) e morre. */
+/* $13366 (type $61): the boss's final spell hit — $8 damage, box
+ * against the players ($BECE) and, without ground or with +$4F exhausted, warns the
+ * owner (bclr #2,$4e) and dies. */
 static void enemy_type61(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {                                /* $13366 bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -12913,7 +12900,7 @@ static void enemy_type61(GaMachine *m, u32 a0) {
         ga_write32(m, a0 + 0x0E, 0x0005FB1Cu);                            /* $1337A */
         ga_write32(m, a0 + 0x6C, 0x00040252u);                            /* $13382 */
         ga_write16(m, a0 + 0x7C, 0x000C);                                 /* $1338A */
-        ga_write16(m, a0 + 0x08, 0x0140);                                 /* $13390 quadro $140 */
+        ga_write16(m, a0 + 0x08, 0x0140);                                 /* $13390 frame $140 */
         {
             u32 p = 0x5FBF8u;                                            /* $13396 lea $5fbf8,a6 */
 
@@ -12921,7 +12908,7 @@ static void enemy_type61(GaMachine *m, u32 a0) {
         }
         ga_write16(m, a0 + 0x56, 0x005A);                                 /* $133A2 */
         ga_write8(m, a0 + 0x4F, 0x02);                                    /* $133A8 */
-        ga_write8(m, a0 + 0x43, 0x0A);                                    /* $133AE sub-ação $A */
+        ga_write8(m, a0 + 0x43, 0x0A);                                    /* $133AE sub-action $A */
         ga_write8(m, a0 + 0x01, 0x08);                                    /* $133B4 dano do golpe */
         ga_write8(m, a0 + 0x15, 0x02);                                    /* $133BA */
         ga_write8(m, a0 + 0x16, 0x02);                                    /* $133C0 */
@@ -12964,7 +12951,7 @@ l_13446:
         goto l_1344C;
 l_133DE:
     {
-        u32 dono = ga_read32(m, a0 + 0x60);          /* $133E2 (o movea $52 é sobrescrito) */
+        u32 dono = ga_read32(m, a0 + 0x60);          /* $133E2 (the movea $52 is overwritten) */
 
         m->ram[(dono + 0x4E) & 0xFFFF] &= (u8)~0x04;                       /* $133E6 bclr #2,$4e(a3) */
     }
@@ -12976,9 +12963,9 @@ l_1344C:
 
 /* ------------------------------------------------------------------ */
 /* Tipos $4A/$4B/$4C ($1167C/$116B8/$116DA) — o chefe da cena final.   */
-/* O INIT está transliterado (HP $80, arte $74192, o efeito $27, as     */
+/* The INIT is transliterated (HP $80, art $74192, the effect $27, the     */
 /* paletas $38BDC e o estado inicial $10/$1C/$04) e a AI completa de 8  */
-/* estados ($11726..$11DD4) + 15 ações ($11DD4..$1236E) está acima.     */
+/* states ($11726..$11DD4) + 15 actions ($11DD4..$1236E) are above.     */
 /* ------------------------------------------------------------------ */
 static void enemy_type4A(GaMachine *m, u32 a0, u8 type) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {               /* bset #7,(a0) */
@@ -13032,9 +13019,9 @@ static void enemy_type4A(GaMachine *m, u32 a0, u8 type) {
     }
 }
 
-/* $A57C (tipo $1C): efeito de cor da tela de "STAGE CLEAR" — a cada 6
- * quadros enfileira um bloco de paleta da tabela $A5BC (índice +$12 de $A em
- * $A, voltando a 0 no $3C) para o staging da CRAM. */
+/* $A57C (type $1C): screen color effect for "STAGE CLEAR" — every 6
+ * frames, queue a palette block from table $A5BC (index +$12 of $A in
+ * $A, resetting to 0 at $3C) for CRAM staging. */
 static void obj_type1C(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {         /* $A57C bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -13058,11 +13045,11 @@ static void obj_type1C(GaMachine *m, u32 a0) {
         ga_write16(m, a0 + 0x12, 0);             /* $A5B6 */
 }
 
-/* $AD52 (tipo $27): caixa de texto/logo no fim de fase. A cada 8 quadros
- * decodifica o bloco ($2B46C + +$14) para $C320 ($3120 com base $6000) e
- * copia 10x13 words para a VRAM $64B8; com +$1 = 0 o índice sobe de 4 em 4
- * (0..$14) e o objeto morre no $18; com +$1 != 0 desce de $14 e morre quando
- * o índice passa de 0. SFX $AB nos dois casos. */
+/* $AD52 (type $27): text box/logo at the end of the level. Every 8 frames,
+ * decode the block ($2B46C + +$14) to $C320 ($3120 with base $6000) and
+ * copy 10x13 words to VRAM $64B8; with +$1 = 0 the index increases by 4
+ * (0..$14) and the object dies at $18; with +$1 != 0 it decreases from $14
+ * and dies when the index passes 0. SFX $AB in both cases. */
 static int obj_27_draw(GaMachine *m, u32 a0) {
     u8 t = m->ram[(a0 + 0x16) & 0xFFFF];
     m->ram[(a0 + 0x16) & 0xFFFF] = (u8)(t - 1);
@@ -13108,14 +13095,14 @@ static void obj_type27(GaMachine *m, u32 a0) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Fim de fase: os objetos $2B/$2C/$2D criados pelo $2558 e o letreiro  */
+/* End of phase: objects $2B/$2C/$2D created by $2558 and the sign */
 /* ------------------------------------------------------------------ */
 
-/* $B100: fecha a fase — trava o scroll ($C218/$C21A = $C21C/$C21E), mostra
- * o letreiro d0 = $A (tabela $55C0), sobe o plano B ($FF0000 -> VRAM $6000),
- * limpa o plano A, marca +$41 bit3 (e bit4 dos jogadores ativos), cria o
- * objeto de texto tipo $27 em $D580 e toca a música $85. O primeiro passo
- * ($C320 != 1) só arma o handshake e volta. */
+/* $B100: closes the phase — locks the scroll ($C218/$C21A = $C21C/$C21E), displays
+ * the banner d0 = $A (table $55C0), raises plan B ($FF0000 -> VRAM $6000),
+ * clears plan A, sets +$41 bit3 (and bit4 of active players), creates the
+ * text object type $27 at $D580 and plays music $85. The first step
+ * ($C320 != 1) only arms the handshake and returns. */
 static void boss_2d_banner(GaMachine *m, u32 a0) {
     if (m->ram[0xC320] != 0x01) {                /* $B100 */
         m->ram[0xC320] = 0x01;
@@ -13141,8 +13128,8 @@ static void boss_2d_banner(GaMachine *m, u32 a0) {
     ga_stage_sound_cmd(m, 0x85);                       /* $B178/$B17A */
 }
 
-/* $AF38 (tipo $2B): desce a arte $7EB98 (vy = +$8000) por $180 quadros e
- * para. Dois objetos destes nascem em $D100/$D180 (X $F0/$15C do $2558). */
+/* $AF38 (type $2B): descends art $7EB98 (vy = +$8000) by $180 frames and
+ * stops. Two objects of these are born in $D100/$D180 (X $F0/$15C of $2558). */
 static void boss_type2B(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {         /* $AF38: bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -13161,9 +13148,9 @@ static void boss_type2B(GaMachine *m, u32 a0) {
     enemy_ca0a(m, a0);                           /* $AF76 jmp $CA0A */
 }
 
-/* $AF7E (tipo $2C): desce a arte $7EC1C por $180 quadros, troca para
- * $7EC3D e desce mais rápido ($34 += $2000 por $10 quadros) e fecha com
- * $7EC5E (+$41 bit1). Nasce em $D200 (X $F0 do init). */
+/* $AF7E (type $2C): descends the art $7EC1C by $180 frames, switches to
+ * $7EC3D and descends faster ($34 += $2000 per $10 frames) and closes with
+ * $7EC5E (+$41 bit1). Born at $D200 (X $F0 of init). */
 static void boss_type2C(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {         /* $AF7E: bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -13205,9 +13192,9 @@ static void boss_type2C(GaMachine *m, u32 a0) {
     m->ram[(a0 + 0x41) & 0xFFFF] |= 0x02;        /* $B01A */
 }
 
-/* $B024 (tipo $2D): desce a arte $7EBC8, anda para a esquerda (+$2C =
- * -$8000) até X < $FC, troca para $7EC00 e dispara o $B100 (letreiro de fim
- * de fase). Nasce em $D280 (X $160, Y $70, profundidade $170). */
+/* $B024 (type $2D): descends art $7EBC8, moves left (+$2C =
+ * -$8000) until X < $FC, switches to $7EC00 and triggers the $B100 (end-of-phase
+ * billboard). Spawns at $D280 (X $160, Y $70, depth $170). */
 static void boss_type2D(GaMachine *m, u32 a0) {
     if (!(m->ram[a0 & 0xFFFF] & 0x80)) {         /* $B024: bset #7,(a0) */
         m->ram[a0 & 0xFFFF] |= 0x80;
@@ -13269,14 +13256,14 @@ l_b0e0:                                          /* $B0E0: caminha p/ esquerda *
 /* ------------------------------------------------------------------ */
 /* Tipo $2E ($D1E8) — o esqueleto do Stage 2 (init + AI $D346).       */
 /*                                                                    */
-/* Init: HP $10 (d0cc/d0e0), $67/$66 = 1, e o rodapé $D302 (arte       */
-/* $59BDC, animação $3ECF6, caixa $40252, $7C = $54, $5C = 0, $4C = 4  */
-/* ou $20 no THE DUEL). A AI tem 9 estados (tabela $D354) e 25 ações   */
-/* (tabela $DB10); os helpers são os mesmos dos inimigos do Stage 1.   */
+/* Init: HP $10 (d0cc/d0e0), $67/$66 = 1, and the footer $D302 (art     */
+/* $59BDC, animation $3ECF6, box $40252, $7C = $54, $5C = 0, $4C = 4  */
+/* or $20 in THE DUEL). The AI has 9 states (table $D354) and 25 actions   */
+/* (table $DB10); the helpers are the same as the Stage 1 enemies.   */
 /* ------------------------------------------------------------------ */
 
-/* $E2DE: carry se o PRÓPRIO objeto é tipo $E0 e o slot 0 de $D100 está
- * no estado $98 (usado para o "chefe saiu" da cena). */
+/* $E2DE: carry if the object itself is type $E0 and slot 0 of $D100 is
+ * in state $98 (used for "boss left" of the scene). */
 static int enemy_e2de(GaMachine *m, u32 a0) {
     if (m->ram[a0 & 0xFFFF] != 0xE0)
         return 0;
@@ -13284,10 +13271,10 @@ static int enemy_e2de(GaMachine *m, u32 a0) {
 }
 
 /* $D346: AI do tipo $2E. */
-/* $2C2C: cópia de linhas para o VDP com o ajuste do comando quando a
- * coluna passa de 64 células (o byte alto $7E vira 0 e o $FE vira $80,
- * zerando a palavra baixa do comando). O `ga_row_copy_words` não faz esse
- * ajuste; o init do $2F desenha a "sombra" com esta rotina. */
+/* $2C2C: line copy to the VDP with command adjustment when the column passes
+ * 64 cells (the high byte $7E becomes 0 and $FE becomes $80,
+ * zeroing the low word of the command). The `ga_row_copy_words` does not make
+ * this adjustment; the init of $2F draws the "shadow" with this routine. */
 static void row_copy_wrap(GaMachine *m, u32 d7, const u8 *src,
                           u32 d6, u32 d5) {
     u32 row, c;
@@ -13316,7 +13303,7 @@ static void row_copy_wrap(GaMachine *m, u32 d7, const u8 *src,
     }
 }
 
-/* $D302: rodapé comum dos esqueletos $2E/$2F/$30. */
+/* $D302: common footer for skeletons $2E/$2F/$30. */
 static void enemy_2E_footer(GaMachine *m, u32 a0) {
     ga_write32(m, a0 + 0x74, 0x00059BDCu);     /* $D302 */
     ga_write32(m, a0 + 0x6C, 0x00040252u);     /* $D30A */
@@ -13359,9 +13346,9 @@ static void enemy_type2E(GaMachine *m, u32 a0, u8 type) {
         m->ram[a0 & 0xFFFF] |= 0x80;
         m->stage_enemy_inits++;
         if (type == 0x2F) {                        /* $D214 */
-            /* $D220: só o banco ativo ($C17B bit0) inicializa os slots
-             * $D200/$D280 (bit9 do endereço); senão limpa o bit7 e espera
-             * a troca de banco para inicializar. */
+            /* $D220: only the active bank ($C17B bit0) initializes the slots
+             * $D200/$D280 (bit9 of the address); otherwise it clears bit7 and waits
+             * for the bank switch to initialize. */
             int bit9 = (a0 & 0x200u) != 0;
             int bank1 = (m->ram[0xC17B] & 0x01) != 0;
             if (bit9 != bank1) {
@@ -13381,7 +13368,7 @@ static void enemy_type2E(GaMachine *m, u32 a0, u8 type) {
             ga_write8(m, a0 + 0x64, 0xFF);         /* $D2F0 */
             ga_write8(m, a0 + 0x67, 3);            /* $D2F6 */
             ga_write8(m, a0 + 0x66, 2);            /* $D2FC */
-            enemy_2E_footer(m, a0);                /* $D302 (sem bra: cai direto) */
+            enemy_2E_footer(m, a0);                /* $D302 (no bra: falls directly) */
             return;
         }
         if (type == 0x30) {                        /* $D2AE */
@@ -13540,7 +13527,7 @@ l_s0_d528:
         }
         m->ram[(a0 + 0x46) & 0xFFFF] |= 0x10;      /* $D54C */
         ga_write8(m, a0 + 0x42, 8);                /* $D552 */
-        enemy_ca44(m, a0, a1, 0, 4);               /* $D558 (d0/a1 nao usados) */
+        enemy_ca44(m, a0, a1, 0, 4);               /* $D558 (d0/a1 unused) */
         goto l_s0_d580;
 l_s0_d55e:
         if (enemy_d052(m, a0, a1) > 0)             /* $D55E/$D562 */
@@ -13579,7 +13566,7 @@ l_s0_d5d0:
             ga_write8(m, a0 + 0x4C, 4);
             goto l_action;
 l_s0_d5da:
-            {   /* $D5DA subq.w #1,$4a / bcc: só estoura quando a palavra era 0 */
+            {   /* $D5DA subq.w #1,$4a / bcc: only explodes when the word was 0 */
                 u16 v4a = ga_read16(m, a0 + 0x4A);
                 ga_write16(m, a0 + 0x4A, (u16)(v4a - 1));
                 if (v4a == 0) {
@@ -13642,8 +13629,7 @@ l_s1_d6b6:
             if (enemy_bbc6(m, a0, d0)) {           /* $D6C6 bsr $BBC6 */
                 ga_write8(m, a0 + 0x4D, 0);        /* $D6CE */
                 ga_write8(m, a0 + 0x4C, 8);        /* $D6D2 */
-                /* $D6D8 move.l a3,$38: o a3 é o jogador atingido, que o
-                 * $BBE2 já gravou em +$38 — regrava o mesmo valor. */
+                /* $D6D8 move.l a3,$38: a3 is the hit player, which $BBE2 already saved at +$38 — it rewrites the same value. */
                 goto l_action;
             }
         }
@@ -13778,7 +13764,7 @@ l_s3_d8de:
     {
         u32 a1 = ga_read32(m, a0 + 0x38);
         u8 d0 = m->ram[(a1 + 0x43) & 0xFFFF];
-        u16 d1 = 0;                            /* $D9E8: d1 nao e recarregado */
+        u16 d1 = 0;                            /* $D9E8: d1 is not reloaded */
         u8 d7 = 0;
         if (m->ram[(a0 + 3) & 0xFFFF] & 0x02)
             goto l_s3_d9e8;
@@ -13935,7 +13921,7 @@ l_state8:
     }
     goto l_action;
 
-/* ---- $DB02: despacho das 25 ações ---- */
+/* ---- $DB02: dispatch of the 25 shares ---- */
 l_action:
     switch ((u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F)) {
     case 0x00:                                     /* $DB74 */
@@ -14228,7 +14214,7 @@ l_act_dd42:
             m->ram[(a0 + 0x4E) & 0xFFFF] |= 0x10;
         else
             enemy_ca0a(m, a0);
-        enemy_anim_set(m, a0, 0x1C);               /* $DF6C/$DF6E bra $D0AE (reinicia, não avança) */
+        enemy_anim_set(m, a0, 0x1C);               /* $DF6C/$DF6E bra $D0AE (restarts, does not advance) */
         return;
     }
     case 0x38: {                                   /* $DF72 */
@@ -14424,8 +14410,8 @@ l_act38_end:
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipos $42/$43/$44 ($10C5A/$10C84/$10CAE) — esqueletos a pé do Stage */
-/* 2. Usam a AI compartilhada $E4A6 ($E498); só o init muda.           */
+/* Types $42/$43/$44 ($10C5A/$10C84/$10CAE) — on-foot skeletons of the Stage */
+/* 2. Use the shared AI $E4A6 ($E498); only init changes.           */
 /* ------------------------------------------------------------------ */
 
 /* $10D3A: cauda comum (arte $790D2 na RAM $FF8000, caixa $40252). */
@@ -14471,13 +14457,13 @@ static void enemy_init_42(GaMachine *m, u32 a0, u8 type) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipos $4D/$4E ($12370/$123A6) — as montarias do Stage 2 (mesmo par  */
-/* com o $46). Init: $5C = 8/9, $17 = $40/$20, arte $41B06, $7C = $14. */
-/* AI própria ($123DC): 6 estados e 7 ações — a ação $C arremessa os   */
+/* Types $4D/$4E ($12370/$123A6) — the mounts for Stage 2 (same pair  */
+/* with $46). Init: $5C = 8/9, $17 = $40/$20, art $41B06, $7C = $14. */
+/* AI itself ($123DC): 6 states and 7 actions — action $C throws the   */
 /* objetos $50/$51.                                                    */
 /* ------------------------------------------------------------------ */
 
-/* $1272A: ação $C da montaria — arremessa o tipo $50 (reto) ou $51 (arco). */
+/* $1272A: action $C of the mount — throws type $50 (straight) or $51 (bow). */
 static void mount4d_throw(GaMachine *m, u32 a0) {
     if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
         m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
@@ -14493,7 +14479,7 @@ static void mount4d_throw(GaMachine *m, u32 a0) {
         u16 v56 = ga_read16(m, a0 + 0x56);
         u16 d0 = (u16)(v56 - 1);                   /* $12758/$1275C subq.w */
         if (d0 != 0) {                             /* $1275E beq $1276C */
-            if (v56 != 0)                          /* $12760 bcs: era 0 → não grava */
+            if (v56 != 0)                          /* $12760 bcs: era 0 → did not write */
                 ga_write16(m, a0 + 0x56, d0);      /* $12764 */
             (void)anim_tbl_advance(m, a0, 1);      /* $12806 bra $D0C6 → $B4A2 */
             return;
@@ -14542,10 +14528,10 @@ static void mount4d_throw(GaMachine *m, u32 a0) {
     }
 }
 
-/* $12AB4 (variante do $4D/$4E): despacho das 7 ações do +$42. */
+/* $12AB4 (variant of $4D/$4E): dispatch of the 7 shares of +$42. */
 static void mount4d_action(GaMachine *m, u32 a0) {
     switch ((u8)(m->ram[(a0 + 0x42) & 0xFFFF] & 0x7F)) {
-    case 0x00: {                                   /* $12614 (igual ao $4F) */
+    case 0x00: {                                   /* $12614 (equal to $4F) */
         if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
             m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
             ga_write8(m, a0 + 0x15, 0x14);
@@ -14579,7 +14565,7 @@ static void mount4d_action(GaMachine *m, u32 a0) {
         }
         return;
     }
-    case 0x04:                                     /* $12686 (igual ao $4F) */
+    case 0x04:                                     /* $12686 (equal to $4F) */
         if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
             m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
             ga_write8(m, a0 + 0x15, 0x05);
@@ -14603,7 +14589,7 @@ static void mount4d_action(GaMachine *m, u32 a0) {
         enemy_ca0a(m, a0);
         (void)anim_tbl_advance(m, a0, 1);
         return;
-    case 0x08: {                                   /* $126DA (igual ao $4F) */
+    case 0x08: {                                   /* $126DA (equal to $4F) */
         if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
             m->ram[(a0 + 0x42) & 0xFFFF] |= 0x80;
             ga_write32(m, a0 + 0x34, 0xFFF80000u);
@@ -14631,7 +14617,7 @@ static void mount4d_action(GaMachine *m, u32 a0) {
             anim_tbl_reset(m, a0, 1);              /* $1281A bra $D0C0 → $B4E8 */
             return;
         }
-        anim_tbl_reset(m, a0, 1);                  /* $1281E bra $D0C0 → $B4E8 (não $D0BA) */
+        anim_tbl_reset(m, a0, 1);                  /* $1281E bra $D0C0 → $B4E8 (not $D0BA) */
         return;
     case 0x14:                                     /* $12822 */
         if (!(m->ram[(a0 + 0x42) & 0xFFFF] & 0x80)) {
@@ -14879,7 +14865,7 @@ static void enemy_type50(GaMachine *m, u32 a0) {
         {
             u32 a2 = ga_read32(m, a1 + 0x60) & 0xFFFFFFu;   /* $12CD6 (24 bits contam) */
             u32 a3 = 0xFFD100u;
-            if (a2 == 0xFFD000u || a2 == 0xFFD080u) {   /* $12CDA/$12CE2: montada pelo jogador */
+            if (a2 == 0xFFD000u || a2 == 0xFFD080u) {   /* $12CDA/$12CE2: set by the player */
                 u16 d7 = 5;
                 u16 d4 = 8;
                 if (m->ram[(a0 + 4) & 0xFFFF] != 0) {   /* $12CF4 beq $12D3C */
@@ -14889,8 +14875,8 @@ static void enemy_type50(GaMachine *m, u32 a0) {
                     }
                 }
             }
-            /* $12D0C: o teste contra os JOGADORES roda sempre ($12CE8 bne só
-             * pula o dos inimigos) */
+            /* $12D0C: the test against PLAYERS always runs ($12CE8 bne only
+             * skips the enemies) */
             if (m->ram[(a0 + 4) & 0xFFFF] != 0) {       /* $12D10 beq $12D3C */
                 if (enemy_bece(m, a0, 8, &a3)) {        /* $12D16 jsr $BECE */
                     ga_write32(m, a3 + 0x38, a0);       /* $12D1E */
@@ -14991,8 +14977,8 @@ l_t51_end:
 }
 
 /* ------------------------------------------------------------------ */
-/* Tipos $56/$57 ($13558/$13572) — projéteis voadores do Stage 2.      */
-/* Andam para a esquerda ($2C negativo), morrem em X < $78 e baixam o  */
+/* Types $56/$57 ($13558/$13572) — Stage 2 flying projectiles.      */
+/* Move left ($2C negative), dies at X < $78 and drops down */
 /* contador da onda.                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -15031,7 +15017,7 @@ static void enemy_type56(GaMachine *m, u32 a0, u8 type) {
     }
 }
 
-/* $B720/$B74A: despacho dos objetos de $D100/$D500 (com $B17E/$B1D4). */
+/* $B720/$B74A: dispatch of $D100/$D500 objects (with $B17E/$B1D4). */
 static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
     u8 type = m->ram[a0 & 0xFFFF];
     if (!type)
@@ -15052,18 +15038,17 @@ static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
         else if ((type & 0x7F) == 7)
             obj_type7(m, a0);
         else if ((type & 0x7F) == 0x0A)
-            obj_type0A(m, a0);                         /* $8EB6: magia (projétil) */
+            obj_type0A(m, a0);                         /* $8EB6: magic (projectile) */
         else if ((type & 0x7F) == 0x0F)
             magic_gilius_sweep(m, a0);                 /* $938A: magia Gilius 2-3 */
         else if ((type & 0x7F) == 0x12)
             magic_ax_finale(m, a0, 0x9822u, 0x0F);     /* $96D0: magia Ax 1-2    */
         else if ((type & 0x7F) == 0x13)
             magic_ax_finale(m, a0, 0x9882u, 0x07);     /* $9776: magia Ax 3-4    */
-        /* Os últimos níveis apontam para finalizadores que ainda não têm
-         * efeito próprio portado. Sem este caminho o objeto fica em $D500
-         * para sempre e mantém $C1C1/$C104 travados. Reaproveitamos o
-         * finalizador de tela cheia compatível: ele conserva a sequência,
-         * restaura HUD/scroll e, principalmente, sempre encerra a magia. */
+        /* The last levels point to terminators that still do not have
+         * their own carried effect. Without this path, the object remains in $D500
+         * forever and keeps $C1C1/$C104 locked. We reuse the fullscreen terminator compatible: it preserves the sequence,
+         * restores HUD/scroll and, mainly, always ends the magic. */
         else if ((type & 0x7F) == 0x0B)
             magic_ax0b(m, a0);                         /* $8F8C: Ax 6 potes (terremoto) */
         else if ((type & 0x7F) == 0x0C)
@@ -15075,19 +15060,19 @@ static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
         else if ((type & 0x7F) == 0x20)
             magic_tyris_finale(m, a0);                 /* $9E10: magia Tyris     */
         else if ((type & 0x7F) == 0x23)
-            magic_tyris23(m, a0);                      /* $A184: Tyris níveis altos */
+            magic_tyris23(m, a0);                      /* $A184: High Tyris levels */
         else if ((type & 0x7F) == 0x24)
             magic_fireball24(m, a0);                   /* $A256: bola de fogo do $23 */
         else if ((type & 0x7F) == 0x25)
-            magic_dragon25(m, a0);                     /* $A338: dragão da Tyris */
+            magic_dragon25(m, a0);                     /* $A338: Tyris dragon */
         else if ((type & 0x7F) == 0x26)
-            magic_dragon26(m, a0);                     /* $A4FC: 2ª cabeça */
+            magic_dragon26(m, a0);                     /* $A4FC: 2nd head */
         else if ((type & 0x7F) == 0x0D)
             magic_tyris0d(m, a0);                      /* $9244: Tyris 8 potes */
         else if ((type & 0x7F) == 0x0E)
-            magic_particle0e(m, a0);                   /* $933C: partícula do $0D */
+            magic_particle0e(m, a0);                   /* $933C: particle of $0D */
         else if ((type & 0x7F) == 0x09)
-            magic_tyris09(m, a0);                      /* $89B6: Tyris 9 potes (fênix) */
+            magic_tyris09(m, a0);                      /* $89B6: Tyris 9 pots (phoenix) */
         else if ((type & 0x7F) == 0x10)
             magic_effect10(m, a0);                     /* $9530: efeito Ax      */
         else if ((type & 0x7F) == 0x11)
@@ -15111,23 +15096,23 @@ static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
         else if ((type & 0x7F) == 0x28)
             obj_type28(m, a0);                         /* $ADF2: efeito do $40  */
         else if ((type & 0x7F) == 0x29)
-            obj_type29(m, a0);                         /* $AE50: cenário */
+            obj_type29(m, a0);                         /* $AE50: scenario */
         else if ((type & 0x7F) == 0x2A)
-            obj_type2A(m, a0);                         /* $AE88: cenário em par */
+            obj_type2A(m, a0);                         /* $AE88: scenario in parallel */
         else if ((type & 0x7F) == 0x27)
             obj_type27(m, a0);                         /* $AD52: texto do fim   */
         else if ((type & 0x7F) == 0x1C)
             obj_type1C(m, a0);                         /* $A57C: cor do STAGE CLEAR */
         else if ((type & 0x7F) == 0x2B)
-            boss_type2B(m, a0);                        /* $AF38: fim de fase 1  */
+            boss_type2B(m, a0);                        /* $AF38: end of phase 1 */
         else if ((type & 0x7F) == 0x2C)
-            boss_type2C(m, a0);                        /* $AF7E: fim de fase 2  */
+            boss_type2C(m, a0);                        /* $AF7E: end of phase 2 */
         else if ((type & 0x7F) == 0x2D)
-            boss_type2D(m, a0);                        /* $B024: fim de fase 3  */
+            boss_type2D(m, a0);                        /* $B024: end of phase 3 */
         else if ((type & 0x7F) == 0x1D)
-            enemy_type1D(m, a0);                       /* $A5F8: projétil   */
+            enemy_type1D(m, a0);                       /* $A5F8: projectile   */
         else if ((type & 0x7F) == 0x1E)
-            enemy_type1E(m, a0);                       /* $A6D4: canhão     */
+            enemy_type1E(m, a0);                       /* $A6D4: cannon     */
         else if ((type & 0x7F) == 0x4F)
             enemy_type4F(m, a0);                       /* $1286A: montaria  */
         else if ((type & 0x7F) == 0x2E || (type & 0x7F) == 0x2F ||
@@ -15145,11 +15130,11 @@ static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
         else if ((type & 0x7F) == 0x52 || (type & 0x7F) == 0x54)
             enemy_type52(m, a0, (u8)(type & 0x7F));    /* $12E90/$12EA4: chamas do chefe */
         else if ((type & 0x7F) == 0x53)
-            enemy_type53(m, a0);                       /* $13450: faísca dos $52 */
+            enemy_type53(m, a0);                       /* $13450: spark from $52 */
         else if ((type & 0x7F) == 0x55)
             enemy_type55(m, a0);                       /* $134AE: "alma" do chefe $CB */
         else if ((type & 0x7F) == 0x61)
-            enemy_type61(m, a0);                       /* $13366: golpe final do feitiço */
+            enemy_type61(m, a0);                       /* $13366: final blow of the spell */
         else if ((type & 0x7F) == 0x56 || (type & 0x7F) == 0x57)
             enemy_type56(m, a0, (u8)(type & 0x7F));    /* $13558/$13572 */
         else if ((type & 0x7F) >= 0x3F && (type & 0x7F) <= 0x41)
@@ -15181,7 +15166,7 @@ static void stage_obj_dispatch_other(GaMachine *m, u32 a0, int frozen_check) {
     stage_obj_kill_x(m, a0);                     /* $B1D4 */
 }
 
-/* $B662: o quadro do motor de objetos do stage. */
+/* $B662: the stage object engine frame. */
 void ga_stage_objects_run(GaMachine *m) {
     int i;
     m->stage_obj_runs++;
@@ -15201,11 +15186,11 @@ void ga_stage_objects_run(GaMachine *m) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 1 — título/menu: init ($3DAA) e animação do atrativo ($3ED4)   */
+/* Mode 1 — title/menu: init ($3DAA) and lure animation ($3ED4)   */
 /* ------------------------------------------------------------------ */
 
-/* Sombra dos comandos de registradores de VDP em RAM $C114 (as 5 primeiras
- * words da tabela $D64, copiadas pelo init do sistema): $C114 = R0, $C116 =
+/* VDP register command shadows in RAM $C114 (the first 5
+ * words of the $D64 table, copied by system init): $C114 = R0, $C116 =
  * R1, $C118 = R16, $C11A = R10, $C11C = R12. */
 static void ga_vdp_shadow_write(GaMachine *m, u32 reg)
 {
@@ -15227,7 +15212,7 @@ static void ga_vblank_shadow_on(GaMachine *m)
     ga_vdp_shadow_write(m, 1);
 }
 
-/* $2CA2: hscroll de tela inteira (bclr dos bits 7 e 0 do valor de R12:
+/* $2CA2: full-screen hscroll (clearing bits 7 and 0 of the value in R12:
  * $81 -> $00). */
 static void ga_hscroll_shadow_full(GaMachine *m)
 {
@@ -15235,13 +15220,13 @@ static void ga_hscroll_shadow_full(GaMachine *m)
     ga_vdp_shadow_write(m, 4);
 }
 
-/* Versões públicas (para os modos em ga_mode*.c). */
+/* Public versions (for the modes in ga_mode*.c). */
 void ga_vdp_vblank_off(GaMachine *m)   { ga_vblank_shadow_off(m); }    /* $2C84 */
 void ga_vdp_vblank_on(GaMachine *m)    { ga_vblank_shadow_on(m); }     /* $2C7C */
 void ga_vdp_hscroll_full(GaMachine *m) { ga_hscroll_shadow_full(m); }  /* $2CA2 */
 
-/* $2C94: hscroll por celula de 2 (bset dos bits 7 e 0 de R12: $00 -> $81).
- * Usado pelos modos de jogo (ainda nao transliterados). */
+/* $2C94: hscroll per cell of 2 (bits 7 and 0 of R12: $00 -> $81).
+ * Used by game modes (still not transliterated). */
 void ga_vdp_hscroll_cell(GaMachine *m)
 {
     m->ram[0xC11D] |= 0x81;
@@ -15269,7 +15254,7 @@ typedef struct PlaneBits {
     int d6;
 } PlaneBits;
 
-/* $2F92: consome `n` bits; reabastece 1 byte quando d6 < 9. */
+/* $2F92: consumes `n` bits; refills 1 byte when d6 < 9. */
 static void plane_bits_consume(PlaneBits *b, int n)
 {
     b->d6 -= n;
@@ -15279,11 +15264,11 @@ static void plane_bits_consume(PlaneBits *b, int n)
     }
 }
 
-/* $31E6: le `bits` bits e soma a base + $1000 (prioridade) e/ou $800 (flip)
- * conforme os flags em d4 (bit15 = b1 bit1 -> prioridade, bit31 = b1 bit0 ->
- * flip). O caminho de emprestimo ($320C) le os bits do proximo byte via rol.b
- * + mascara e reabastece d5 com a palavra seguinte; quando os bits terminam
- * exatos ($3234 -> $3248) recarrega a palavra sem consumir. */
+/* $31E6: read `bits` bits and add the base + $1000 (priority) and/or $800 (flip)
+ * according to the flags in d4 (bit15 = b1 bit1 -> priority, bit31 = b1 bit0 ->
+ * flip). The borrow path ($320C) reads the bits of the next byte via rol.b
+ * + mask and refills d5 with the next word; when the bits end exactly
+ * ($3234 -> $3248) it reloads the word without consuming. */
 static inline u8 pb_rom8(PlaneBits *b, u32 off) {
     if (!b || !b->m || !b->m->rom) return 0;
     u32 p = b->pos + off;
@@ -15327,7 +15312,7 @@ static u16 plane_bits_literal(PlaneBits *b, s16 bits, u16 base, u32 d4)
         return (u16)d1;
     }
     if (d7 == 0) {                       /* $3234: beq $3248 -> d6 = 16 e
-                                          * recarrega a palavra sem consumir */
+                                          * reloads the word without consuming */
         b->d6 = 16;
         d1 &= k_mask[bits & 15];
         d1 = (d1 + d3) & 0xFFFFu;
@@ -15342,14 +15327,14 @@ static u16 plane_bits_literal(PlaneBits *b, s16 bits, u16 base, u32 d4)
     return (u16)d1;
 }
 
-/* $3120 — decodificador RLE de palavras (nomes/atributos) para um buffer.
- * Cabecalho: byte = bits por literal; byte = flags (b1 bit0 -> bit31, bit1 ->
- * bit15 de d4); 2 words = deltas de a2/a4 (somados a `base`). Depois um fluxo
- * de bits: 7 bits = [modo(3):contagem(4)]; modos 0/1 = sequencia a2++,
- * 2/3 = constante a4, 4 = literal unico, 5 = literal incrementando,
- * 6 = literal decrementando, 7 = literal por repeticao (contagem $F = fim).
- * Devolve o numero de palavras produzidas (pode passar de `dst_words`; os
- * excessos nao sao gravados — no hardware iriam para a RAM alem do buffer). */
+/* $3120 — RLE word decoder (names/attributes) to a buffer.
+ * Header: byte = bits per literal; byte = flags (b1 bit0 -> bit31, bit1 ->
+ * bit15 of d4); 2 words = deltas of a2/a4 (added to `base`). Then a bit
+ * stream: 7 bits = [mode(3):count(4)]; modes 0/1 = sequence a2++,
+ * 2/3 = constant a4, 4 = unique literal, 5 = incrementing literal,
+ * 6 = decrementing literal, 7 = literal by repetition (count $F = end).
+ * Returns the number of words produced (may exceed `dst_words`; excesses
+ * are not written — on hardware they would go to RAM beyond the buffer). */
 u32 ga_plane_words_decode(GaMachine *m, u32 *pos, u16 base, u8 *dst,
                           u32 dst_words)
 {
@@ -15362,7 +15347,7 @@ u32 ga_plane_words_decode(GaMachine *m, u32 *pos, u16 base, u8 *dst,
 
     b.m = m;
     b.pos = *pos;
-    bits = (s16)(s8)ga_read8(m, b.pos++);     /* $3126: a5 = byte com sinal */
+    bits = (s16)(s8)ga_read8(m, b.pos++);     /* $3126: a5 = signed byte */
     b1 = ga_read8(m, b.pos++);
     /* $312C-$3136: ror.l #1 + ror.w #1 do byte b1 -> d4 */
     d4 = ((u32)(b1 & 1) << 31) | ((u32)((b1 >> 1) & 1) << 15) | (b1 >> 2);
@@ -15453,8 +15438,8 @@ u32 ga_plane_words_decode(GaMachine *m, u32 *pos, u16 base, u8 *dst,
     return written;
 }
 
-/* $2BE6: copia `width` x `height` palavras de RAM (big-endian) para a VRAM,
- * linha a linha (+$80 por linha, como o comando $800000 do 68000). */
+/* $2BE6: copies `width` x `height` words from RAM (big-endian) to VRAM,
+ * line by line (+$80 per line, like the $800000 command of the 68000). */
 void ga_row_copy_words(GaMachine *m, u32 cmd, const u8 *ram_src, u32 width,
                        u32 height)
 {
@@ -15470,8 +15455,8 @@ void ga_row_copy_words(GaMachine *m, u32 cmd, const u8 *ram_src, u32 width,
     }
 }
 
-/* $2FF6: um passo de cor — aproxima d0+1 cores de a1 (corrente, $C080..) das
- * de a0 (alvo, $C000..) em 1 unidade por canal ($2/$20/$200). */
+/* $2FF6: a color step — brings d0+1 colors closer to a1 (current, $C080..) from
+ * a0 (target, $C000..) by 1 unit per channel ($2/$20/$200). */
 static void ga_fade_color_step(GaMachine *m, u16 d0, u32 a0, u32 a1)
 {
     u32 i;
@@ -15494,10 +15479,10 @@ static void ga_fade_color_step(GaMachine *m, u16 d0, u32 a0, u32 a1)
     }
 }
 
-/* $2FCA..$2FF4: núcleo do fade — 8 passadas (d1 = 7..0); em cada uma, UM passo
- * de cor ($2FD6 bsr $2FF6) e depois d2 VBlanks contados em $C11E ($2FE6 subq /
- * bne $2FDA volta para a ESPERA, não para o passo de cor). O port antigo dava um
- * passo de cor a cada VBlank: o fade andava o dobro da velocidade do console. */
+/* $2FCA..$2FF4: fade core — 8 passes (d1 = 7..0); in each, ONE color step
+ * ($2FD6 bsr $2FF6) followed by d2 VBlanks counted in $C11E ($2FE6 subq /
+ * bne $2FDA returns to WAIT, not to the color step). The old port gave one
+ * color step per VBlank: the fade moved twice the speed of the console. */
 void ga_fade_core(GaMachine *m, u16 d0, u32 a0, u32 a1, u8 d2)
 {
     int pass;
@@ -15512,14 +15497,14 @@ void ga_fade_core(GaMachine *m, u16 d0, u32 a0, u32 a1, u8 d2)
     }
 }
 
-/* $2FBE: fade das 64 cores ($C080 -> $C000), d2 = 2. */
+/* $2FBE: fade of the 64 colors ($C080 -> $C000), d2 = 2. */
 void ga_cram_lerp(GaMachine *m)
 {
     ga_fade_core(m, 0x3F, 0xFFC000u, 0xFFC080u, 2);    /* $2FBE..$2FCA */
 }
 
-/* $3F08: atrativo — solta um pedaco do logo (objeto tipo 1) a cada 4 quadros,
- * ate o 13o ($C25C == $D). Tabela $17028: arte (+$A) e orbitas (+$6A/+$6C). */
+/* $3F08: attractor — releases a piece of the logo (type 1 object) every 4 frames,
+ * until the 13th ($C25C == $D). Table $17028: art (+$A) and orbits (+$6A/+$6C). */
 static void ga_title_attract_spawn(GaMachine *m)
 {
     u32 a0, a1;
@@ -15550,8 +15535,8 @@ static void ga_title_attract_spawn(GaMachine *m)
                (u16)(ga_read16(m, a0 + 0x18) - 0x80));  /* $3F6E/$3F74 */
 }
 
-/* $3FD2: quando os 13 pedacos pousaram ($C25D == $D), acelera a rolagem
- * ($C204 += $2000) ate $8000. */
+/* $3FD2: when the 13 pieces have landed ($C25D == $D), accelerates the scroll
+ * ($C204 += $2000) until $8000. */
 static void ga_title_scroll_accel(GaMachine *m)
 {
     if (m->ram[0xC25D] != 0x0D)          /* $3FD2/$3FD8: bne -> rts */
@@ -15561,9 +15546,9 @@ static void ga_title_scroll_accel(GaMachine *m)
     ga_write32(m, 0xFFC204, ga_read32(m, 0xFFC204) + 0x2000u);  /* $3FE4 */
 }
 
-/* $3F7C: animacao do menu — a cada 6 quadros avanca $C25F em 4 e remenda a
- * CRAM com o bloco apontado pela tabela $15962 (+$C25F); quando completa a
- * volta ($C25F == $14) solta os objetos de menu ($D680/$D700/$D780). */
+/* $3F7C: menu animation — every 6 frames advances $C25F by 4 and remaps to
+ * CRAM with the block pointed by table $15962 (+$C25F); when completing the
+ * loop ($C25F == $14) releases the menu objects ($D680/$D700/$D780). */
 static void ga_title_palette_step(GaMachine *m)
 {
     u8 d0;
@@ -15590,8 +15575,8 @@ static void ga_title_palette_step(GaMachine *m)
     ga_queue_cram(m, &pos);              /* $3FCC: jmp $2D6E */
 }
 
-/* $3EF0: rolagem horizontal — $C210 += $C204 e $C21C = parte inteira & $1FF.
- * Usada pela abertura ($3ED4), pelo menu ($3A20) e pelas opções ($3B4A). */
+/* $3EF0: horizontal scroll — $C210 += $C204 and $C21C = integer part & $1FF.
+ * Used by the intro ($3ED4), by the menu ($3A20) and by the options ($3B4A). */
 void ga_title_scroll(GaMachine *m)
 {
     u32 d0 = ga_read32(m, 0xFFC210);     /* $3EF0 */
@@ -15600,9 +15585,9 @@ void ga_title_scroll(GaMachine *m)
     ga_write16(m, 0xFFC21C, (u16)((d0 >> 16) & 0x1FF));  /* $3EFC..$3F02 */
 }
 
-/* $3ED4: animação da abertura (sub-estado 0): $3F08 + $3FD2 + $3F7C, a
- * entrada vertical ($3EDE..$3EEE: $C20C-- e $C218 = -$C20C, só aqui — o menu
- * NÃO desce a tela) e cai em $3EF0. */
+/* $3ED4: intro animation (sub-state 0): $3F08 + $3FD2 + $3F7C, the
+ * vertical entry ($3EDE..$3EEE: $C20C-- and $C218 = -$C20C, only here — the menu
+ * does NOT scroll down the screen) and falls into $3EF0. */
 void ga_title_animate(GaMachine *m)
 {
     ga_title_attract_spawn(m);           /* $3ED4: bsr $3F08 */
@@ -15619,10 +15604,10 @@ void ga_title_animate(GaMachine *m)
     ga_title_scroll(m);                  /* cai em $3EF0 */
 }
 
-/* $3DAA: primeira entrada do modo 1 — monta a tela do título: limpa, sobe a
- * arte comprimida ($159A8/$16CFC/$7F852 via $2E60), descompacta os blocos de
- * nome ($155C2/$15638 via $3120 -> plano A/B), configura a rolagem e o
- * backdrop, carrega a paleta de $158E0 em $C000 ($2D8A) e faz o fade ($2FBE).
+/* $3DAA: first entry into mode 1 — builds the title screen: clears, scrolls up the
+ * compressed art ($159A8/$16CFC/$7F852 via $2E60), decompresses the name blocks of
+ * ($155C2/$15638 via $3120 -> plane A/B), configures the scroll and the
+ * backdrop, loads the palette from $158E0 into $C000 ($2D8A) and performs the fade ($2FBE).
  */
 void ga_title_init(GaMachine *m)
 {
@@ -15638,9 +15623,9 @@ void ga_title_init(GaMachine *m)
     ga_write16(m, 0xFFC104, 0);          /* $3DCA */
     ga_write16(m, 0xFFC180, 0x0384);     /* $3DCE */
     ga_hscroll_shadow_full(m);           /* $3DD4: bsr $2CA2 (R12 = $00) */
-    /* $3DD8/$3DDE/$3DE8: $159A8 (XOR) -> VRAM $0000 (arte: 354 tiles).
-     * O $2E60 escreve os longs decodificados; o tamanho da saida e o numero
-     * de "tiles" do cabecalho x 32 bytes (nao os bytes consumidos da fonte). */
+    /* $3DD8/$3DDE/$3DE8: $159A8 (XOR) -> VRAM $0000 (art: 354 tiles).
+     * The $2E60 writes the decoded longs; the output size is the number
+     * of "tiles" of the header x 32 bytes (not the bytes consumed from the font). */
     pos = 0x159A8;
     ga_nemesis_ram_table(m, pos);   /* $2F1C: tabela em $C900 */
     if (ga_nemesis_decode(m->rom + pos, m->rom_size - pos, nbuf, sizeof nbuf,
@@ -15674,13 +15659,13 @@ void ga_title_init(GaMachine *m)
 
     /* $3E10/$3E20: $155C2 (RLE de nomes, base $A000) -> staging */
     pos = 0x155C2;
-    ga_plane_words_decode(m, &pos, 0xA000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 como na ROM */
+    ga_plane_words_decode(m, &pos, 0xA000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 as in ROM */
     /* $3E24/$3E34: $2BE6 — 26 x 20 palavras em VRAM $C086 (plano A) */
     ga_row_copy_words(m, 0x40860003u, &m->ram[0x2000], 26, 20);
 
     /* $3E3A/$3E4A: $15638 (RLE de nomes, base $4000) -> staging */
     pos = 0x15638;
-    ga_plane_words_decode(m, &pos, 0x4000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 como na ROM */
+    ga_plane_words_decode(m, &pos, 0x4000, &m->ram[0x2000], 0x1000);   /* a1 = $FF2000 as in ROM */
     /* $3E54/$3E5E: 32 x 32 em VRAM $E000 (plano B) */
     ga_row_copy_words(m, 0x60000003u, &m->ram[0x2000], 32, 32);
     /* $3E68/$3E72: 32 x 32 em VRAM $F000 */
@@ -15698,19 +15683,19 @@ void ga_title_init(GaMachine *m)
     pos = 0x158E0;                       /* $3EB4/$3EBA: $2D8A ($158E0) */
     ga_queue_ram(m, &pos);
     m->ram[0xC12C] = 0x89;               /* $3EBE/$3EC0: d7 = $89 -> $C12C */
-    ga_stage_sound_cmd(m, 0x89);         /* $3EC4: jsr $345E (música) */
+    ga_stage_sound_cmd(m, 0x89);         /* $3EC4: jsr $345E (music) */
     ga_vblank_mode1_scrolls(m);          /* $3ECA: bsr $3FEE */
     ga_cram_lerp(m);                     /* $3ECE: jmp $2FBE */
 }
 
 /* ------------------------------------------------------------------ */
-/* Modo 1 — título/menu ($3824). Submáquina em $C1A0 (& $3C):
- *   0 = $3854 espera (botão -> $38A4; timeout -> $3894 = demo);
- *   1 = $38A4 monta o título (arte/objetos) e passa para 2 ($C1A0 = 8);
- *   2 = $39E6 menu: cima/baixo mexem em $C1A1 (0..3), botão confirma —
- *       ARCADE/BEGINNER/THE DUEL pedem o modo 2 ($C170 = 8) com fade;
- *       OPTIONS -> sub-estado 3 ($3A98);
- *   3 = $3A98 opções (LIFE METER / CONTROL / SOUND TEST / EXIT);
+/* Mode 1 — title/menu ($3824). Submachine at $C1A0 (& $3C):
+ *   0 = $3854 waits (button -> $38A4; timeout -> $3894 = demo);
+ *   1 = $38A4 builds the title (art/objects) and moves to 2 ($C1A0 = 8);
+ *   2 = $39E6 menu: up/down modify $C1A1 (0..3), button confirms —
+ *       ARCADE/BEGINNER/THE DUEL request mode 2 ($C170 = 8) with fade;
+ *       OPTIONS -> sub-state 3 ($3A98);
+ *   3 = $3A98 options (LIFE METER / CONTROL / SOUND TEST / EXIT);
  *   4 = $3BF0 sound test. */
 void ga_mode_title(GaMachine *m)
 {
@@ -15719,10 +15704,10 @@ void ga_mode_title(GaMachine *m)
 
     u8 was = m->ram[0xC172];
     m->ram[0xC172] = (u8)(was | 0x80);      /* $3824: bset #7,$C172 */
-    if (!(was & 0x80)) {                    /* $382A: beq.w $3DAA — TODA entrada no
-                                             * modo (bit 7 limpo pelo $B90) monta a
-                                             * tela; a flag antiga só valia na 1ª vez */
-        m->title_first = 1;                 /* (só registro para os testes) */
+    if (!(was & 0x80)) {                    /* $382A: beq.w $3DAA — EVERY entry into
+                                             * the mode (bit 7 cleared by $B90) builds the
+                                             * screen; the old flag only worked the 1st time */
+        m->title_first = 1;                 /* (just for logging tests) */
         ga_title_init(m);                   /* $3DAA (termina em rts via $2FBE) */
         return;
     }
@@ -15734,17 +15719,17 @@ void ga_mode_title(GaMachine *m)
         ga_write16(m, 0xFFC180,
                    (u16)(ga_read16(m, 0xFFC180) - 1));  /* $3854: subq.w */
         if (ga_read16(m, 0xFFC180) == 0) {  /* $3858: beq $3894 (timeout) */
-            ga_stage_sound_cmd(m, 0xE0);          /* $3894: música $E0 */
+            ga_stage_sound_cmd(m, 0xE0);          /* $3894: music $E0 */
             ga_write16(m, 0xFFC170, 0x0010);/* $389A: modo 4 (demo) */
             ga_fade_to_black(m);            /* $38A0 jmp $3068 */
             break;
         }
-        if (m->ram[0xC177] & 0xF0) {        /* $385A-$3862: botão do P1 */
+        if (m->ram[0xC177] & 0xF0) {        /* $385A-$3862: P1 button */
             m->ram[0xC1A0] = 4;             /* $3878 */
             ga_write16(m, 0xFFC104, 0x0002);/* $387E: $C104=0, $C105=2 */
             break;
         }
-        if (m->ram[0xC179] & 0xF0) {        /* $3864-$386C: botão do P2 */
+        if (m->ram[0xC179] & 0xF0) {        /* $3864-$386C: P2 button */
             m->ram[0xC1A0] = 0x44;          /* $3886 */
             ga_write16(m, 0xFFC104, 0x0013);/* $388C: $C104=0, $C105=$13 */
             break;
@@ -15753,12 +15738,12 @@ void ga_mode_title(GaMachine *m)
         ga_objects_run(m);                  /* $3872: jmp $B638 */
         break;
 
-    case 0x04:                              /* $38A4: monta o título */
+    case 0x04:                              /* $38A4: builds the title */
         ga_objects_clear(m);                /* $38A4: jsr $B43C */
         ga_vdp_fill(m, 0x40000003, 0x2000, 0);   /* $38AA: bsr $2B42 */
         ga_write16(m, 0xFFC218, 0);
         ga_write16(m, 0xFFC21A, 0);
-        /* $38B6: 10 objetos em $D000 das tabelas $17048/$17090 */
+        /* $38B6: 10 objects in $D000 from tables $17048/$17090 */
         {
             u32 a1 = 0x17048, a2 = 0x17090, a0 = 0xFFD000;
             int k;
@@ -15797,7 +15782,7 @@ void ga_mode_title(GaMachine *m)
             u32 pos = 0x1599E;                   /* $3924: fila de CRAM ($2D6E) */
             ga_queue_cram(m, &pos);
         }
-        m->ram[0xC1A0] = 8;                 /* $392E: passa para o sub-estado 2 */
+        m->ram[0xC1A0] = 8;                 /* $392E: passes to sub-state 2 */
         ga_write16(m, 0xFFC110, 0x0300);    /* $3934 */
         ga_write32(m, 0xFFD53C, 0x00039238);    /* $393A */
         ga_write32(m, 0xFFD538, 0xFFFFC1A1);    /* $3942 */
@@ -15819,9 +15804,9 @@ void ga_mode_title(GaMachine *m)
                 if (m->ram[0xFE00] & 0x80) d0 = 6;          /* $39A0/$39A8 */
             }
             m->ram[0xFE34] = d0;                            /* $39AA */
-            /* $39AE: "CREDITS" ($392A0, base $C110) na VRAM $CCA8 e o
-             * número de créditos = $C110 + $FE34 + 1 (o 0 antes limpa a
-             * célula do dígito). */
+            /* $39AE: "CREDITS" ($392A0, base $C110) in VRAM $CCA8 and the
+             * number of credits = $C110 + $FE34 + 1 (the 0 before clears the
+             * digit cell). */
             ga_vdp_ctrl(m, 0x4CA8);
             ga_vdp_ctrl(m, 0x0003);
             {
@@ -15840,7 +15825,7 @@ void ga_mode_title(GaMachine *m)
         break;
 
     case 0x08:                              /* $39E6: menu */
-        if (buttons & 0xF0) {               /* $39EE/$3A2A: botão -> confirma */
+        if (buttons & 0xF0) {               /* $39EE/$3A2A: button -> confirms */
             u8 sel = (u8)(m->ram[0xC1A1] & 3);
             switch (sel) {
             case 0:                         /* ARCADE -> $3A60 */
@@ -15856,7 +15841,7 @@ void ga_mode_title(GaMachine *m)
                 ga_write16(m, 0xFFFE2A, 0); /* $3A4E */
                 m->ram[0xC104] |= 0x02;     /* $3A52 bset #1,$C104 */
             menu_start:                     /* $3A70 */
-                ga_stage_sound_cmd(m, 0xE0);      /* $3A70: música $E0 */
+                ga_stage_sound_cmd(m, 0xE0);      /* $3A70: music $E0 */
                 m->ram[0xC1BA] = 0;         /* $3A76 */
                 ga_write32(m, 0xFFFE74, 0); /* $3A7A */
                 ga_write32(m, 0xFFFE78, 0); /* $3A7E */
@@ -15894,7 +15879,7 @@ void ga_mode_title(GaMachine *m)
         ga_objects_run(m);                  /* $3A24: jmp $B638 */
         break;
 
-    case 0x0C:                              /* $3A98: tela de opções */
+    case 0x0C:                              /* $3A98: options screen */
         {
             u8 was = m->ram[0xC1A0];
             m->ram[0xC1A0] = (u8)(was | 0x80);   /* $3A98 bset #7 */
@@ -15916,10 +15901,10 @@ void ga_mode_title(GaMachine *m)
                     break;
                 }
                 if (sel == 3) {                  /* EXIT */
-                    m->ram[0xC1A0] = 4;          /* $3B60: volta ao título */
+                    m->ram[0xC1A0] = 4;          /* $3B60: returns to title */
                     break;
                 }
-                /* opções 0/1: cai no tratamento de direção ($3ADA) */
+                /* options 0/1: falls into direction handling ($3ADA) */
             }
             {
                 s8 d0 = -1;                      /* $3ADA: bit0 = cima */
@@ -16017,7 +16002,7 @@ void ga_mode_title(GaMachine *m)
                 }
             } else if (buttons & 0xF0) {         /* $3C4C bne $3C7A */
                 u8 d0 = m->ram[0xC1A3];
-                if (d0 == 0x0D) {                /* $3C80/$3CA6: música $E0 */
+                if (d0 == 0x0D) {                /* $3C80/$3CA6: music $E0 */
                     ga_stage_sound_cmd(m, 0xE0);
                 } else if (d0 < 0x0E) {          /* $3C86/$3CCA: faixa d0 */
                     ga_stage_sound_cmd(m, m->rom[0x3926E + d0]);
@@ -16025,7 +16010,7 @@ void ga_mode_title(GaMachine *m)
                     ga_sound_load_driver(m, 0x1E0E8u, 0x1F);   /* $3CAC/$3CAE */
                 } else if (d0 == 0x10) {         /* $3CB4: driver $1EAB8 */
                     ga_sound_load_driver(m, 0x1EAB8u, 0x20);   /* $3CB4/$3CB6 */
-                } else {                         /* $3C9C: EXIT -> opções */
+                } else {                         /* $3C9C: EXIT -> options */
                     ga_stage_sound_cmd(m, 0x89);
                     m->ram[0xC1A0] = 0x0C;       /* $3A46 */
                     break;

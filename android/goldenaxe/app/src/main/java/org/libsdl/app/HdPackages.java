@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Instalador opcional: o pacote nunca contém a ROM. */
+/** Optional installer: the package never contains the ROM. */
 final class HdPackages {
     static final String MANIFEST = "https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json";
     private static final String RELEASE_PREFIX = "https://github.com/TheOmega-hash/Golden-Axe-HD-Assets/releases/download/";

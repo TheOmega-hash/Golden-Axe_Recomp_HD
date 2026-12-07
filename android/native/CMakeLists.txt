@@ -1,12 +1,12 @@
-# Golden Axe HD para Android: SDL2 (do código-fonte, libSDL2.so) + o jogo como libmain.so
+# Golden Axe HD for Android: SDL2 (built from source, libSDL2.so) + the game as libmain.so
 # (o SDLActivity carrega as duas). Configurar com o toolchain do NDK (ver android/build_apk.sh).
 cmake_minimum_required(VERSION 3.18)
 project(GoldenAxeAndroid C CXX)
 
 set(GA "${CMAKE_CURRENT_LIST_DIR}/../..")
-set(SDL_SRC "" CACHE PATH "Diretório do código-fonte do SDL2 2.28.5")
+set(SDL_SRC "" CACHE PATH "SDL2 2.28.5 source directory")
 if(NOT EXISTS "${SDL_SRC}/CMakeLists.txt")
-    message(FATAL_ERROR "Informe -DSDL_SRC=/caminho/para/SDL2-2.28.5")
+    message(FATAL_ERROR "Pass -DSDL_SRC=/path/to/SDL2-2.28.5")
 endif()
 
 set(SDL_SHARED ON CACHE BOOL "" FORCE)
@@ -26,7 +26,7 @@ add_library(main SHARED
     ${GA}/src/decomp/ga_sound.c)
 set_property(TARGET main PROPERTY C_STANDARD 11)
 target_include_directories(main PRIVATE ${GA}/src/core ${GA}/src/host ${GA}/src/decomp)
-# o código descompilado do 68000 espera char COM sinal, como no PC (no ARM o padrão é sem sinal)
+# the decompiled 68000 code expects SIGNED char, as on PC (ARM defaults to unsigned)
 target_compile_options(main PRIVATE -O2 -fsigned-char -Wno-unused-parameter
     -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types)
 target_link_libraries(main PRIVATE SDL2 m log android)
