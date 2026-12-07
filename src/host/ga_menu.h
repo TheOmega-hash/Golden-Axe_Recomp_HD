@@ -21,6 +21,9 @@ typedef struct GaMenuChoice {
 
 /* Runs the menu in the host window/renderer. `c` enters with current values and
  * exits with the selection. Returns 1 = play, 0 = quit. `dir` = assets folder. */
+/* Language index from the system locale: 0 pt, 1 en, 2 es, 3 fr (default 1). */
+int ga_menu_lang_auto(void);
+
 int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoice *c);
 
 #endif
