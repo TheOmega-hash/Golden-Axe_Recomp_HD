@@ -55,7 +55,7 @@ The game runs without any HD pack. On Windows everything happens inside the titl
 - **6× backgrounds (PC):** choosing the 6× HD resolution without this pack asks to download it (about 230 MB).
 - **New versions:** when a newer release exists, a single pop-up offers to download it; the ZIP is saved to the Downloads folder and installed manually.
 
-Downloads are done by `downloads.ps1` (keep it next to `goldenaxe.exe`), which runs hidden, verifies the package against the manifest at `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json` and installs it into `data/`. On Android, the start screen offers **Download or update HD textures** and **New versions**. The ROM is always chosen by the user and is never part of the packs.
+Downloads are done by `downloads.ps1` (keep it next to `goldenaxe.exe`), which runs hidden, verifies the package against the manifest at `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json` and installs it into `data/`. On Android, the start screen offers HD texture downloads and automatically checks for new versions. The ROM is always chosen by the user and is never part of the packs.
 
 The title menu is available in English, Portuguese, Spanish and French. **Normal game** starts the original sequence; **Start with selection** uses the hero and stage chosen in the menu. The language is saved in `goldenaxe.cfg`. Without the HD pack, the menu uses a simple presentation with a built-in font.
 

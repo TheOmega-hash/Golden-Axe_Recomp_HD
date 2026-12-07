@@ -27,16 +27,16 @@ public final class RomSelectActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         showMenu();
+        checkForUpdate();
     }
     private void showMenu() {
-        String[] choices = {"Play", "Download or update HD textures", "New versions", "Choose ROM", "Exit"};
+        String[] choices = {"Play", "Download or update HD textures", "Choose ROM", "Exit"};
         new AlertDialog.Builder(this).setTitle("Golden Axe Recomp HD")
             .setItems(choices, (dialog, which) -> {
                 switch (which) {
                     case 0: if (romFile().isFile()) startGame(); else pickRom(); break;
                     case 1: downloadHd(); break;
-                    case 2: openReleases(); break;
-                    case 3: pickRom(); break;
+                    case 2: pickRom(); break;
                     default: finish();
                 }
             }).setOnCancelListener(dialog -> finish()).show();
@@ -56,42 +56,50 @@ public final class RomSelectActivity extends Activity {
             }
         }).start();
     }
-    private void openReleases() {
-        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setMessage("Checking for a new version..."); progress.setCancelable(false); progress.show();
+    /* Silently check in the background; an unavailable network never blocks the game. */
+    private void checkForUpdate() {
         new Thread(() -> {
             try {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection)new java.net.URL("https://api.github.com/repos/TheOmega-hash/Golden-Axe_Recomp_HD/releases/latest").openConnection();
-                c.setRequestProperty("User-Agent", "Golden-Axe-Recomp-HD"); c.setConnectTimeout(20000); c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", "Golden-Axe-Recomp-HD");
+                c.setConnectTimeout(10000); c.setReadTimeout(15000);
                 org.json.JSONObject release;
                 try (InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
                     byte[] b = new byte[4096]; int n;
-                    while ((n = in.read(b)) != -1) { if (bytes.size() + n > 262144) throw new Exception("Response too large."); bytes.write(b, 0, n); }
+                    while ((n = in.read(b)) != -1) { if (bytes.size() + n > 262144) throw new Exception("Response too large"); bytes.write(b, 0, n); }
                     release = new org.json.JSONObject(bytes.toString("UTF-8"));
                 } finally { c.disconnect(); }
+                String tag = release.getString("tag_name");
+                String current = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (!UpdateVersion.isNewer(tag, current)) return;
                 org.json.JSONArray assets = release.getJSONArray("assets"); String found = null;
                 for (int i = 0; i < assets.length(); i++) {
                     org.json.JSONObject asset = assets.getJSONObject(i);
                     String name = asset.getString("name"), url = asset.getString("browser_download_url");
                     if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk") && url.startsWith("https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases/download/")) { found = url; break; }
                 }
-                if (found == null) throw new Exception("No APK available in the release.");
+                if (found == null) return;
                 final String url = found;
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("New version available")
-                    .setMessage("Download the APK to Downloads? Installation is manual.")
-                    .setPositiveButton("Download", (d,w) -> { try {
-                        android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(Uri.parse(url));
-                        request.setTitle("Golden Axe Recomp HD").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                        request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Golden-Axe-Recomp-HD-update.apk");
-                        ((android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
-                        Toast.makeText(this, "Download started.", Toast.LENGTH_LONG).show();
-                    } catch (Exception e) { Toast.makeText(this, "Could not start the download.", Toast.LENGTH_LONG).show(); } showMenu(); })
-                    .setNegativeButton("Cancel", (d,w) -> showMenu()).show(); });
-            } catch (Exception e) {
-                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Version unavailable")
-                    .setMessage("Could not check for new versions: " + e.getMessage())
-                    .setPositiveButton("OK", (d,w) -> showMenu()).show(); });
-            }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String lang = java.util.Locale.getDefault().getLanguage();
+                    int l = lang.equals("pt") ? 0 : lang.equals("es") ? 2 : lang.equals("fr") ? 3 : 1;
+                    String[] titles = {"Nova versão disponível", "New version available", "Nueva versión disponible", "Nouvelle version disponible"};
+                    String[] messages = {"A versão %s está disponível. Baixar agora?", "Version %s is available. Download now?", "La versión %s está disponible. ¿Descargar ahora?", "La version %s est disponible. Télécharger maintenant ?"};
+                    String[] yes = {"Baixar", "Download", "Descargar", "Télécharger"};
+                    String[] no = {"Agora não", "Not now", "Ahora no", "Plus tard"};
+                    new AlertDialog.Builder(this).setTitle(titles[l]).setMessage(String.format(messages[l], tag))
+                        .setPositiveButton(yes[l], (d,w) -> {
+                            try {
+                                android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(Uri.parse(url));
+                                request.setTitle("Golden Axe Recomp HD " + tag).setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                                request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Golden-Axe-Recomp-HD-" + tag.replaceAll("[^a-zA-Z0-9._-]", "_") + ".apk");
+                                ((android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+                                Toast.makeText(this, new String[]{"Download iniciado.", "Download started.", "Descarga iniciada.", "Téléchargement lancé."}[l], Toast.LENGTH_LONG).show();
+                            } catch (Exception e) { Toast.makeText(this, new String[]{"Não foi possível iniciar o download.", "Could not start the download.", "No se pudo iniciar la descarga.", "Impossible de lancer le téléchargement."}[l], Toast.LENGTH_LONG).show(); }
+                        }).setNegativeButton(no[l], null).show();
+                });
+            } catch (Exception ignored) { /* offline, rate limited, or malformed response */ }
         }).start();
     }
     private void pickRom() {

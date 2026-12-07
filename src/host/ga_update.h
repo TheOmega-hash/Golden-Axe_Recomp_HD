@@ -1,4 +1,4 @@
-/* ga_update.h — optional downloads and update check from inside the game menu (Windows).
+/* ga_update.h â€” optional downloads and update check from inside the game menu (Windows).
  *
  * The work is done by the headless helper windows/downloads.ps1, started without a
  * window; it reports progress through a one-line status file "state|percent|detail".
@@ -6,7 +6,7 @@
 #ifndef GA_UPDATE_H
 #define GA_UPDATE_H
 
-#define GA_APP_VERSION "0.7"     /* version of this build; compared with the latest release tag */
+#define GA_APP_VERSION "0.8"     /* version of this build; compared with the latest release tag */
 
 enum { GA_UPD_HD = 0, GA_UPD_PC6, GA_UPD_RELEASE, GA_UPD_CHECK, GA_UPD_N };
 enum { GA_UPD_IDLE = 0, GA_UPD_RUN, GA_UPD_DONE, GA_UPD_ERROR };
