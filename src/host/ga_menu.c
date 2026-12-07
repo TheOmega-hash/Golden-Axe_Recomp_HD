@@ -156,12 +156,20 @@ static void texto_c(uint32_t *fb, const Fonte *f, int cx, int y, const char *s, 
 
 /* ------------------------------------------------------------------ */
 
-enum { IT_JOGAR, IT_MENUS, IT_HEROI, IT_INICIO, IT_FUNDO, IT_HDHEROI, IT_TELA, IT_SAIR, N_IT };
+enum { IT_MENUS, IT_JOGAR, IT_HEROI, IT_INICIO, IT_FUNDO, IT_HDHEROI, IT_TELA, IT_IDIOMA, IT_SAIR, N_IT };
 
 static const char *HEROI_NOME[3] = {"AX BATTLER", "TYRIS FLARE", "GILIUS THUNDERHEAD"};
-static const char *HEROI_DESC[3] = {"Bárbaro: espada e força",
-                                    "Amazona: a magia de fogo",
-                                    "Anão: machado e resistência"};
+typedef struct MenuText {
+    const char *normal, *selected, *hero, *stage, *background, *characters, *fullscreen, *language, *exit;
+    const char *yes, *no, *hint1, *hint2, *desc[3];
+} MenuText;
+static const MenuText TEXTOS[4] = {
+    {"JOGO NORMAL", "INICIAR COM SELEÇÃO", "Herói", "Fase", "Cenário HD", "Heróis HD", "Tela cheia", "Idioma", "Sair", "Sim", "Não", "Setas: escolher e mudar", "Enter: confirmar    Esc: sair", {"Bárbaro: espada e força", "Amazona: magia de fogo", "Anão: machado e resistência"}},
+    {"NORMAL GAME", "START WITH SELECTION", "Hero", "Stage", "HD background", "HD heroes", "Fullscreen", "Language", "Exit", "Yes", "No", "Arrows: select and change", "Enter: confirm    Esc: exit", {"Barbarian: sword and strength", "Amazon: fire magic", "Dwarf: axe and endurance"}},
+    {"JUEGO NORMAL", "INICIAR CON SELECCIÓN", "Héroe", "Fase", "Escenario HD", "Héroes HD", "Pantalla", "Idioma", "Salir", "Sí", "No", "Flechas: elegir y cambiar", "Enter: confirmar    Esc: salir", {"Bárbaro: espada y fuerza", "Amazona: magia de fuego", "Enano: hacha y resistencia"}},
+    {"JEU NORMAL", "JOUER AVEC SÉLECTION", "Héros", "Niveau", "Décor HD", "Héros HD", "Plein écran", "Langue", "Quitter", "Oui", "Non", "Flèches : choisir et changer", "Entrée : valider    Échap : quitter", {"Barbare : épée et force", "Amazone : magie du feu", "Nain : hache et endurance"}}
+};
+static const char *IDIOMAS[4] = {"Português", "English", "Español", "Français"};
 static const char *HEROI_ARQ[3] = {"char_ax.png", "char_tyris.png", "char_gilius.png"};
 
 int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoice *c)
@@ -171,8 +179,10 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
     uint32_t *fb = malloc(MW * MH * 4);
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, MW, MH);
     SDL_GameController *pad = NULL;
-    int sel = IT_JOGAR, fim = -1, quadro = 0, heroi_ant = c->heroi, troca = 255;
+    int sel = IT_MENUS, fim = -1, quadro = 0, heroi_ant = c->heroi, troca = 255;
     int item_y[N_IT];
+    for (int i = 0; i < N_IT; i++) item_y[i] = 166 + i * 49;
+    if (c->idioma < 0 || c->idioma >= 4) c->idioma = 0;
     if (c->inicio < 0) c->inicio = 0;      /* "Início" agora é só a fase; menus = botão próprio */
     char nome[64];
 
@@ -194,6 +204,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
         sscanf(getenv("GA_MENU_PRE"), "%d,%d", &c->heroi, &c->inicio);
         heroi_ant = c->heroi;
     }
+    if (getenv("GA_MENU_LANG")) { int lang = atoi(getenv("GA_MENU_LANG")); if (lang >= 0 && lang < 4) c->idioma = lang; }
     SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
         if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
@@ -246,7 +257,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
                 if (my >= item_y[i] - 6 && my < item_y[i] + 40) {
                     sel = i;
                     if (clicou) {
-                        if (i == IT_HEROI || i == IT_INICIO) mexe = mx < 700 ? -1 : 1;
+                        if (i == IT_HEROI || i == IT_INICIO || i == IT_IDIOMA) mexe = mx < 700 ? -1 : 1;
                         else ativa = 1;
                     }
                 }
@@ -260,6 +271,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             switch (sel) {
             case IT_HEROI: c->heroi = (c->heroi + 3 + mexe) % 3; break;
             case IT_INICIO: c->inicio = (c->inicio + 8 + mexe) % 8; break;
+            case IT_IDIOMA: c->idioma = (c->idioma + 4 + mexe) % 4; break;
             case IT_FUNDO: c->hd_fundo = !c->hd_fundo; break;
             case IT_HDHEROI: c->hd_heroi = !c->hd_heroi; break;
             case IT_TELA:
@@ -293,38 +305,40 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             texto_c(fb, &fp, 235, MH - 70, HEROI_NOME[c->heroi], 0xFFFFE9A0u);
         else
             texto_c(fb, &fg, 235, MH - 78, HEROI_NOME[c->heroi], 0xFFFFE9A0u);
-        texto_c(fb, &fp, 235, MH - 36, HEROI_DESC[c->heroi], 0xFFE0D8C8u);
+        texto_c(fb, &fp, 235, MH - 36, TEXTOS[c->idioma].desc[c->heroi], 0xFFE0D8C8u);
         if (titulo.px) blit(fb, &titulo, 705 - titulo.w / 2, 30, 255);
         else texto_c(fb, &fg, 700, 60, "GOLDEN AXE HD", 0xFFFFD060u);
 
         for (int i = 0; i < N_IT; i++) {
             char v[64];
             const char *rot = "";
-            int y = 196 + i * 52, on = (i == sel);
+            const MenuText *t = &TEXTOS[c->idioma];
+            int y = 166 + i * 49, on = (i == sel);
             item_y[i] = y;
             v[0] = 0;
             switch (i) {
-            case IT_JOGAR: rot = "JOGAR DIRETO"; break;
-            case IT_MENUS: rot = "JOGAR PELOS MENUS"; break;
-            case IT_HEROI: rot = "Herói"; snprintf(v, sizeof v, "%s", c->heroi == 0 ? "Ax" : c->heroi == 1 ? "Tyris" : "Gilius"); break;
-            case IT_INICIO: rot = "Fase";
-                snprintf(v, sizeof v, "Fase %d", (c->inicio < 0 ? 0 : c->inicio) + 1);
+            case IT_JOGAR: rot = t->selected; break;
+            case IT_MENUS: rot = t->normal; break;
+            case IT_HEROI: rot = t->hero; snprintf(v, sizeof v, "%s", c->heroi == 0 ? "Ax" : c->heroi == 1 ? "Tyris" : "Gilius"); break;
+            case IT_INICIO: rot = t->stage;
+                snprintf(v, sizeof v, "%d", (c->inicio < 0 ? 0 : c->inicio) + 1);
                 break;
-            case IT_FUNDO: rot = "Cenário HD"; snprintf(v, sizeof v, "%s", c->hd_fundo ? "Sim" : "Não"); break;
-            case IT_HDHEROI: rot = "Personagens HD"; snprintf(v, sizeof v, "%s", c->hd_heroi ? "Sim" : "Não"); break;
-            case IT_TELA: rot = "Tela cheia"; snprintf(v, sizeof v, "%s", c->tela_cheia ? "Sim" : "Não"); break;
-            case IT_SAIR: rot = "Sair"; break;
+            case IT_FUNDO: rot = t->background; snprintf(v, sizeof v, "%s", c->hd_fundo ? t->yes : t->no); break;
+            case IT_HDHEROI: rot = t->characters; snprintf(v, sizeof v, "%s", c->hd_heroi ? t->yes : t->no); break;
+            case IT_TELA: rot = t->fullscreen; snprintf(v, sizeof v, "%s", c->tela_cheia ? t->yes : t->no); break;
+            case IT_IDIOMA: rot = t->language; snprintf(v, sizeof v, "%s", IDIOMAS[c->idioma]); break;
+            case IT_SAIR: rot = t->exit; break;
             }
             if (on) {
                 unsigned pul = (unsigned)(90 + 40 * sin(quadro * 0.12));
                 rect(fb, 478, y - 6, MW - 498, 48, (pul << 24) | 0x00C89020u);
                 rect(fb, 478, y - 6, 4, 48, 0xFFFFD060u);
             }
-            texto(fb, &fg, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
+            texto(fb, (i == IT_JOGAR || i == IT_MENUS) && texto_w(&fg, rot) > 410 ? &fp : &fg, 500, y, rot, on ? 0xFFFFFFFFu : 0xFFD8D0C0u, 1);
             if (v[0]) {
                 int vw = texto_w(&fg, v);
                 int vx = MW - 44 - vw;
-                if (i == IT_HEROI || i == IT_INICIO) {
+                if (i == IT_HEROI || i == IT_INICIO || i == IT_IDIOMA) {
                     vx = MW - 64 - vw;
                     texto(fb, &fg, vx - 34, y, "<", on ? 0xFFFFD060u : 0x80FFFFFFu, 1);
                     texto(fb, &fg, MW - 48, y, ">", on ? 0xFFFFD060u : 0x80FFFFFFu, 1);
@@ -332,8 +346,8 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
                 texto(fb, &fg, vx, y, v, on ? 0xFFFFE9A0u : 0xFFC8C0B0u, 1);
             }
         }
-        texto(fb, &fp, 500, MH - 62, "Setas: escolher e mudar", 0xC0E0D8C8u, 1);
-        texto(fb, &fp, 500, MH - 34, "Enter: confirmar    Esc: sair", 0xC0E0D8C8u, 1);
+        texto(fb, &fp, 500, MH - 62, TEXTOS[c->idioma].hint1, 0xC0E0D8C8u, 1);
+        texto(fb, &fp, 500, MH - 34, TEXTOS[c->idioma].hint2, 0xC0E0D8C8u, 1);
 
         {
             int ww, wh;

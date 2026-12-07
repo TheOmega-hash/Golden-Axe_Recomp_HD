@@ -343,6 +343,7 @@ typedef struct IntroHost {
     int         var_w[24], var_h[24];
     uint32_t    var_maphash;
     int         menu_mode;
+    int         menu_idioma;
     int         menu_heroi_sel;  /* Início = Título: cursor da seleção (1..3), 0 = nada */
     int         menu_sel_q;      /* quadros na tela de seleção                        */     /* menu de abertura: 0 auto, 1 --menu, -1 --no-menu */
     const char *dump_obj_dir;  /* --dump-obj: grava as formas 1x por objeto   */
@@ -1521,7 +1522,9 @@ static void cfg_load(IntroHost *h)
         if (!*key || *key == '#')
             continue;
         snprintf(eff, sizeof eff, "%s", val);
-        if (!strcmp(key, "scale")) {
+        if (!strcmp(key, "menu_idioma")) {
+            int v = atoi(val); h->menu_idioma = v >= 0 && v < 4 ? v : 0;
+        } else if (!strcmp(key, "scale")) {
             int v = atoi(val);
             if (v < 1) v = 1;
             if (v > MAX_RENDER_SCALE) v = MAX_RENDER_SCALE;
@@ -1653,6 +1656,7 @@ static int cfg_write(IntroHost *h)
     fprintf(f, "#\n");
     fprintf(f, "# escala da janela (1..%d; no --dump o render segue 1x)\n",
             MAX_RENDER_SCALE);
+    fprintf(f, "menu_idioma=%d\n", h->menu_idioma);
     fprintf(f, "scale=%d\n", h->scale);
     fprintf(f, "# tela cheia (0/1; F11/Alt+Enter)\n");
     fprintf(f, "fullscreen=%d\n", h->fullscreen);
@@ -5296,6 +5300,7 @@ int main(int argc, char **argv)
         if (h.menu_mode == 1 ||
             (h.menu_mode == 0 && !h.start_scene_set && dir_exists("data/menu"))) {
             GaMenuChoice mc;
+            mc.idioma = h.menu_idioma;
             mc.heroi = 0;
             mc.inicio = 0;
             mc.hd_fundo = h.hd_bg_on;
@@ -5314,10 +5319,10 @@ int main(int argc, char **argv)
                 SDL_SetWindowFullscreen(h.win, 0);
                 video_fullscreen(&h, mc.tela_cheia);
             }
+            if (h.menu_idioma != mc.idioma) { h.menu_idioma = mc.idioma; cfg_note(&h); }
             h.hd_bg_on = mc.hd_fundo;
             h.vdp.objhd_off = !mc.hd_heroi;
-            if (mc.inicio < 0)
-                h.menu_heroi_sel = mc.heroi + 1;    /* cursor da seleção do jogo */
+            /* Jogo normal mantém a seleção original, sem forçar herói. */
             if (mc.inicio >= 0) {               /* mesmo caminho do --start-scene */
                 ga_write16(&m, 0xFFFE2C, (u16)mc.inicio);
                 ga_write16(&m, 0xFFC104, 0x0002);          /* ARCADE 1P */

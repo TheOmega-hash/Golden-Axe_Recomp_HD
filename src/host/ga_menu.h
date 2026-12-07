@@ -10,6 +10,7 @@
 #include <SDL.h>
 
 typedef struct GaMenuChoice {
+    int idioma;       /* 0 português, 1 inglês, 2 espanhol, 3 francês */
     int heroi;        /* 0 Ax, 1 Tyris, 2 Gilius                         */
     int inicio;       /* -1 = tela de título do jogo; 0..7 = fase direto */
     int hd_fundo;     /* 1 = fundo HD                                    */
