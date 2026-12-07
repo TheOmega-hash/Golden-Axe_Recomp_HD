@@ -1,60 +1,60 @@
 # Golden Axe Recomp HD
 
-Port nativo em C baseado na análise e descompilação de Golden Axe para Mega Drive, com suporte a Windows e Android. O renderizador também aceita pacotes HD opcionais instalados localmente.
+A native C port based on the analysis and decompilation of Golden Axe for the Sega Mega Drive / Genesis, running on Windows and Android. The renderer also supports optional, locally installed HD packs.
 
-**Este repositório não inclui ROM, arquivos do jogo, texturas HD, imagens extraídas, APKs ou executáveis.** Cada pessoa deve fornecer sua própria ROM. O projeto não é afiliado à Sega.
+**This repository does not include the ROM, game files, HD textures, extracted images, APKs or executables.** Everyone must provide their own legally obtained ROM. This project is not affiliated with or endorsed by SEGA.
 
 ## ROM
 
-A versão testada é uma ROM Mega Drive de **524.288 bytes**, em formato BIN sem cabeçalho adicional. A versão usada no desenvolvimento tem SHA-256 `f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905`. Outras revisões não foram verificadas. Arquivos `.smd` com cabeçalho ou entrelaçados devem ser convertidos pelo próprio usuário antes de usar.
+The tested version is a **524,288-byte** Mega Drive ROM in plain BIN format (no extra header). The ROM used during development has SHA-256 `f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905`. Other revisions have not been verified. Headered or interleaved `.smd` files must be converted by the user before use.
 
-- **Android:** ao abrir o aplicativo, escolha sua ROM pelo seletor de arquivos. Ela é copiada para a pasta privada do aplicativo. Nas próximas aberturas, é possível jogar ou escolher outra ROM. Desinstalar o aplicativo remove essa cópia.
-- **Windows:** coloque sua ROM em `rom/Golden_Axe.bin`, passe `--rom "caminho/para/sua-rom.bin"`, ou escolha o arquivo na janela que abre se a ROM padrão não existir. Execute o programa a partir da raiz do projeto.
+- **Android:** when the app opens, pick your ROM with the file picker. It is copied to the app's private folder. On later launches you can play or choose another ROM. Uninstalling the app removes that copy.
+- **Windows:** place your ROM at `rom/Golden_Axe.bin`, pass `--rom "path/to/your-rom.bin"`, or choose the file in the dialog that opens when the default ROM is missing. Run the program from the project root.
 
-Os arquivos são usados localmente e não são enviados a nenhum servidor pelo aplicativo.
+Files are used locally only; the app never uploads them anywhere.
 
-## Compilar no Windows
+## Building on Windows
 
-Instale MinGW-w64 para i686 e o SDL2-devel 2.32.0 para MinGW. Em um shell Bash:
+Install MinGW-w64 (i686) and SDL2-devel 2.32.0 for MinGW. In a Bash shell:
 
 ```bash
-export SDL2_ROOT="C:/caminho/SDL2-2.32.0/i686-w64-mingw32"
+export SDL2_ROOT="C:/path/SDL2-2.32.0/i686-w64-mingw32"
 bash build.sh
-./build/goldenaxe.exe --rom "C:/caminho/Golden_Axe.bin"
+./build/goldenaxe.exe --rom "C:/path/Golden_Axe.bin"
 ```
 
-Sem `--rom`, o aplicativo procura `rom/Golden_Axe.bin` e oferece o seletor se o arquivo não existir. O build copia a DLL do SDL2 para `build/`. O jogo opera sem o pacote HD; os pacotes de arte usados durante o desenvolvimento não são distribuídos aqui.
+Without `--rom`, the app looks for `rom/Golden_Axe.bin` and offers the file picker if it does not exist. The build copies the SDL2 DLL into `build/`. The game runs fine without the HD pack; the art packs used during development are not distributed here.
 
-## Compilar no Android
+## Building on Android
 
-Necessário: Android SDK 34, NDK 25.1.8937393, CMake 3.22.1, Ninja, JDK 17 e o código-fonte do SDL2 2.28.5. O wrapper Gradle baixa o Gradle 8.1.1 quando necessário.
+Requirements: Android SDK 34, NDK 25.1.8937393, CMake 3.22.1, Ninja, JDK 17 and the SDL2 2.28.5 source code. The Gradle wrapper downloads Gradle 8.1.1 when needed.
 
 ```bash
-export ANDROID_SDK_ROOT="C:/caminho/Android/Sdk"
-export SDL2_SRC="C:/caminho/SDL2-2.28.5"
+export ANDROID_SDK_ROOT="C:/path/Android/Sdk"
+export SDL2_SRC="C:/path/SDL2-2.28.5"
 bash android/build_apk.sh
 ```
 
-O APK de depuração fica em `android/goldenaxe/app/build/outputs/apk/debug/app-debug.apk`. Ele não contém ROM nem pacote HD. O build usa no máximo 16 tarefas paralelas. No Linux/macOS, ajuste os caminhos conforme o ambiente e disponibilize o Android SDK correspondente.
+The debug APK is written to `android/goldenaxe/app/build/outputs/apk/debug/app-debug.apk`. It contains neither the ROM nor the HD pack. The build uses at most 16 parallel jobs. On Linux/macOS, adjust the paths to your environment and provide the matching Android SDK.
 
-## Controles
+## Controls
 
-No Android: direcional, **ATAQUE**, **PULO**, **MAGIA**, **START** e opção HD na tela. O símbolo de magia muda com o personagem. No PC: setas/WASD, Z/J para atacar, X/K para pular, C/L para magia, Enter para Start; F6 alterna HD e F11 alterna tela cheia.
+On Android: on-screen D-pad, **ATTACK**, **JUMP**, **MAGIC**, **START** and an HD toggle. The magic icon changes with the selected character. On PC: arrows/WASD, Z/J to attack, X/K to jump, C/L for magic, Enter for Start; F6 toggles HD and F11 toggles fullscreen.
 
-## Estado
+## Status
 
-Projeto em desenvolvimento. Algumas correções foram exercitadas com testes controlados, mas ainda precisam de confirmação em partidas completas e em aparelhos Android. Veja também o código-fonte para as funcionalidades de diagnóstico.
+**Work in progress.** Some fixes were exercised with controlled tests but still need confirmation in full playthroughs and on Android devices. See the source code for the diagnostic features.
 
-O código Java do SDL2 incluído em `android/goldenaxe/app/src/main/java/org/libsdl/app`, exceto `RomSelectActivity.java`, segue a licença em `SDL2-LICENSE.txt`. As dependências externas mantêm suas próprias licenças. Nenhuma licença geral para o código do projeto foi definida neste repositório.
+The SDL2 Java code included in `android/goldenaxe/app/src/main/java/org/libsdl/app`, except `RomSelectActivity.java`, follows the license in `SDL2-LICENSE.txt`. External dependencies keep their own licenses. No general license for the project's own code has been defined in this repository yet.
 
-## Downloads opcionais
+## Optional downloads
 
-O Android oferece a opção **Baixar ou atualizar texturas HD** na tela inicial. No Windows, o gerenciador aparece ao iniciar `goldenaxe.exe` sem argumentos; mantenha `downloads.ps1` junto ao executável. O pacote é baixado separadamente, validado por SHA-256 e instalado em `data/`.
+On Android, the start screen offers **Download or update HD textures**. On Windows, the download manager appears when `goldenaxe.exe` is started without arguments; keep `downloads.ps1` next to the executable. The pack is downloaded separately, verified with SHA-256 and installed into `data/`.
 
-O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. Enquanto o repositório estiver privado, o download sem autenticação não estará disponível. A opção **Novas versões** oferece o download do APK ou do ZIP Windows da release mais recente; a instalação é manual. A ROM deve ser escolhida pelo usuário e não faz parte dos pacotes.
+The manifest URL is `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. The **New versions** option offers the APK or the Windows ZIP from the latest release; installation is manual. The ROM is always chosen by the user and is never part of the packs.
 
-O menu de abertura oferece português, inglês, espanhol e francês. **Jogo normal** abre a sequência original; **Iniciar com seleção** usa o herói e a fase escolhidos. O idioma é guardado em `goldenaxe.cfg`. Sem o pacote HD, ele usa uma apresentação simples com fonte embutida.
+The title menu is available in English, Portuguese, Spanish and French. **Normal game** starts the original sequence; **Start with selection** uses the hero and stage chosen in the menu. The language is saved in `goldenaxe.cfg`. Without the HD pack, the menu uses a simple presentation with a built-in font.
 
-No PC, o menu oferece resolução interna HD 4× ou 6×; 6× exige mais processamento. A arte continua a do pacote HD instalado.
+On PC, the menu offers an internal HD resolution of 4× or 6×; 6× needs more processing power. The art comes from the installed HD pack.
 
-O gerenciador de downloads no Windows oferece os cenários 6× opcionais para PC. Se instalados, o jogo os usa ao selecionar resolução HD 6×; os demais modos usam o pacote normal.
+The Windows download manager also offers the optional 6× backgrounds for PC. When installed, the game uses them with the 6× HD resolution; other modes use the regular pack.
