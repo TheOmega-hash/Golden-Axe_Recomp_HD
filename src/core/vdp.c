@@ -2217,10 +2217,17 @@ uint32_t vdp_tile_pixel_rgba(const Vdp *v, uint16_t pattern, uint8_t pal,
 static uint32_t plane_pixel_color(const Vdp *v, uint32_t nametable, int px, int py,
                                   int nx, int ny, int bg_plane, int *out_prio,
                                   int *out_op, int *out_bg,
-                                  int *out_bpx, int *out_bpy, HdCell *out_cell) {
+                                  int *out_bpx, int *out_bpy, HdCell *out_cell, int restore_world) {
     int cx = ((px >> 3) % nx + nx) % nx;
     int cy = ((py >> 3) % ny + ny) % ny;
     uint16_t e = rd_word_le(v, nametable + (uint32_t)(cy * nx + cx) * 2u);
+    /* Em área extra, a VRAM pode conter uma caixa de diálogo que o console
+     * não mostraria. No visual original reconstrói o tile do próprio mapa. */
+    if (restore_world && v->bg_expect && v->bg_expect_w > 0 && v->bg_expect_h > 0) {
+        int wx = ((px >> 3) % v->bg_expect_w + v->bg_expect_w) % v->bg_expect_w;
+        int wy = ((py >> 3) % v->bg_expect_h + v->bg_expect_h) % v->bg_expect_h;
+        e = v->bg_expect[wy * v->bg_expect_w + wx];
+    }
     int dx = px & 7, dy = py & 7;                    /* posição na TELA (p/ o PNG) */
     int x = dx, y = dy;                              /* pixel do padrão (p/ a VRAM) */
     int pal, prio;
@@ -2565,7 +2572,7 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 /* a janela substitui o plano A (mesmo buffer no hardware) */
                 a_col = plane_pixel_color(v, wbase, bx - xoff, by, pnx, pny, 0,
                                           &a_prio, &a_op,
-                                          &a_bg, &a_bpx, &a_bpy, &a_cell);
+                                          &a_bg, &a_bpx, &a_bpy, &a_cell, 0);
             } else {
                 int vya = vy_a, vyb = vy_b;
                 int bpx = bx - xoff - hs_b;
@@ -2607,7 +2614,9 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                 }
                 b_col = plane_pixel_color(v, bbase, bpx, bpy, pnx, pny,
                                           2, &b_prio, &b_op,
-                                          &b_bg, &b_bpx, &b_bpy, &b_cell);
+                                          &b_bg, &b_bpx, &b_bpy, &b_cell,
+                                          xoff > 0 && v->world_w > 0 && !v->bg_rgba &&
+                                          (bx < xoff || bx >= xoff + 320));
                 /* laterais do widescreen: o reflexo do plano B não pode trazer o que o
                  * jogo escreveu por cima do mapa (caixa de diálogo) -> só a arte HD */
                 if (xoff > 0 && (bx < xoff || bx >= xoff + 320) && !b_bg &&
@@ -2624,7 +2633,7 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
                     a_col = plane_pixel_color(v, abase, bx - xoff - hs,
                                               by + vya, pnx, pny, 1,
                                               &a_prio, &a_op,
-                                              &a_bg, &a_bpx, &a_bpy, &a_cell);
+                                              &a_bg, &a_bpx, &a_bpy, &a_cell, 0);
             }
 
             /* Sprites: a lista está em ordem de link (índice menor = maior

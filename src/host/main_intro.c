@@ -344,6 +344,7 @@ typedef struct IntroHost {
     uint32_t    var_maphash;
     int         menu_mode;
     int         menu_idioma;
+    int         hd_render_scale;
     int         menu_heroi_sel;  /* Início = Título: cursor da seleção (1..3), 0 = nada */
     int         menu_sel_q;      /* quadros na tela de seleção                        */     /* menu de abertura: 0 auto, 1 --menu, -1 --no-menu */
     const char *dump_obj_dir;  /* --dump-obj: grava as formas 1x por objeto   */
@@ -839,7 +840,7 @@ static int host_render_scale(const IntroHost *h)
 #ifdef __ANDROID__
     return hd ? 2 : 1;                  /* celular: 2x na CPU, a GPU amplia suave */
 #else
-    return hd ? 4 : 1;
+    return hd ? (h->hd_render_scale == 6 ? 6 : 4) : 1;
 #endif
 }
 
@@ -1522,7 +1523,9 @@ static void cfg_load(IntroHost *h)
         if (!*key || *key == '#')
             continue;
         snprintf(eff, sizeof eff, "%s", val);
-        if (!strcmp(key, "menu_idioma")) {
+        if (!strcmp(key, "hd_render_scale")) {
+            h->hd_render_scale = atoi(val) == 6 ? 6 : 4;
+        } else if (!strcmp(key, "menu_idioma")) {
             int v = atoi(val); h->menu_idioma = v >= 0 && v < 4 ? v : 0;
         } else if (!strcmp(key, "scale")) {
             int v = atoi(val);
@@ -1657,6 +1660,7 @@ static int cfg_write(IntroHost *h)
     fprintf(f, "# escala da janela (1..%d; no --dump o render segue 1x)\n",
             MAX_RENDER_SCALE);
     fprintf(f, "menu_idioma=%d\n", h->menu_idioma);
+    fprintf(f, "hd_render_scale=%d\n", h->hd_render_scale == 6 ? 6 : 4);
     fprintf(f, "scale=%d\n", h->scale);
     fprintf(f, "# tela cheia (0/1; F11/Alt+Enter)\n");
     fprintf(f, "fullscreen=%d\n", h->fullscreen);
@@ -1955,9 +1959,9 @@ static void bg_expect_update(IntroHost *h, GaMachine *m)
     const char *scene = scene_name(m->mode_entry, (u32)ga_read16(m, 0xFFFE2C));
     int w, hh;
     h->vdp.bg_expect = NULL;
-    if (!h->hd_bg_on || !scene || strncmp(scene, "stage", 5))
+    if ((!h->hd_bg_on && h->wide <= 0) || !scene || strncmp(scene, "stage", 5))
         return;
-    if (h->bg_ref) {
+    if (h->hd_bg_on && h->bg_ref) {
         h->vdp.bg_expect = h->bg_ref;
         h->vdp.bg_expect_w = h->bg_ref_w;
         h->vdp.bg_expect_h = h->bg_ref_h;
@@ -4733,6 +4737,7 @@ int main(int argc, char **argv)
 #endif
     memset(&h, 0, sizeof h);
     h.scale = 3;
+    h.hd_render_scale = 4;
     h.integer_scale = 1;
     h.char_force = -1;                 /* --char: sem forçar personagem    */
     h.hd_char = -1;                    /* --hd-char: pacote por cena       */
@@ -5300,6 +5305,7 @@ int main(int argc, char **argv)
         if (h.menu_mode == 1 ||
             (h.menu_mode == 0 && !h.start_scene_set)) {
             GaMenuChoice mc;
+            mc.resolucao = h.hd_render_scale;
             mc.idioma = h.menu_idioma;
             mc.heroi = 0;
             mc.inicio = 0;
@@ -5319,7 +5325,10 @@ int main(int argc, char **argv)
                 SDL_SetWindowFullscreen(h.win, 0);
                 video_fullscreen(&h, mc.tela_cheia);
             }
-            if (h.menu_idioma != mc.idioma) { h.menu_idioma = mc.idioma; cfg_note(&h); }
+            if (h.menu_idioma != mc.idioma || h.hd_render_scale != mc.resolucao) {
+                h.menu_idioma = mc.idioma; h.hd_render_scale = mc.resolucao; cfg_note(&h);
+            }
+
             h.hd_bg_on = mc.hd_fundo;
             h.vdp.objhd_off = !mc.hd_heroi;
             /* Jogo normal mantém a seleção original, sem forçar herói. */

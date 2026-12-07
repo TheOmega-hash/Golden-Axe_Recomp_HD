@@ -175,18 +175,22 @@ static void texto_c(uint32_t *fb, const Fonte *f, int cx, int y, const char *s, 
 
 /* ------------------------------------------------------------------ */
 
-enum { IT_MENUS, IT_JOGAR, IT_HEROI, IT_INICIO, IT_FUNDO, IT_HDHEROI, IT_TELA, IT_IDIOMA, IT_SAIR, N_IT };
+enum { IT_MENUS, IT_JOGAR, IT_HEROI, IT_INICIO, IT_FUNDO, IT_HDHEROI, IT_TELA,
+#ifndef __ANDROID__
+       IT_RES,
+#endif
+       IT_IDIOMA, IT_SAIR, N_IT };
 
 static const char *HEROI_NOME[3] = {"AX BATTLER", "TYRIS FLARE", "GILIUS THUNDERHEAD"};
 typedef struct MenuText {
-    const char *normal, *selected, *hero, *stage, *background, *characters, *fullscreen, *language, *exit;
+    const char *normal, *selected, *hero, *stage, *background, *characters, *fullscreen, *resolution, *language, *exit;
     const char *yes, *no, *hint1, *hint2, *desc[3];
 } MenuText;
 static const MenuText TEXTOS[4] = {
-    {"JOGO NORMAL", "INICIAR COM SELEÇÃO", "Herói", "Fase", "Cenário HD", "Heróis HD", "Tela cheia", "Idioma", "Sair", "Sim", "Não", "Setas: escolher e mudar", "Enter: confirmar    Esc: sair", {"Bárbaro: espada e força", "Amazona: magia de fogo", "Anão: machado e resistência"}},
-    {"NORMAL GAME", "START WITH SELECTION", "Hero", "Stage", "HD background", "HD heroes", "Fullscreen", "Language", "Exit", "Yes", "No", "Arrows: select and change", "Enter: confirm    Esc: exit", {"Barbarian: sword and strength", "Amazon: fire magic", "Dwarf: axe and endurance"}},
-    {"JUEGO NORMAL", "INICIAR CON SELECCIÓN", "Héroe", "Fase", "Escenario HD", "Héroes HD", "Pantalla", "Idioma", "Salir", "Sí", "No", "Flechas: elegir y cambiar", "Enter: confirmar    Esc: salir", {"Bárbaro: espada y fuerza", "Amazona: magia de fuego", "Enano: hacha y resistencia"}},
-    {"JEU NORMAL", "JOUER AVEC SÉLECTION", "Héros", "Niveau", "Décor HD", "Héros HD", "Plein écran", "Langue", "Quitter", "Oui", "Non", "Flèches : choisir et changer", "Entrée : valider    Échap : quitter", {"Barbare : épée et force", "Amazone : magie du feu", "Nain : hache et endurance"}}
+    {"JOGO NORMAL", "INICIAR COM SELEÇÃO", "Herói", "Fase", "Cenário HD", "Heróis HD", "Tela cheia", "Resolução HD", "Idioma", "Sair", "Sim", "Não", "Setas: escolher e mudar", "Enter: confirmar    Esc: sair", {"Bárbaro: espada e força", "Amazona: magia de fogo", "Anão: machado e resistência"}},
+    {"NORMAL GAME", "START WITH SELECTION", "Hero", "Stage", "HD background", "HD heroes", "Fullscreen", "HD resolution", "Language", "Exit", "Yes", "No", "Arrows: select and change", "Enter: confirm    Esc: exit", {"Barbarian: sword and strength", "Amazon: fire magic", "Dwarf: axe and endurance"}},
+    {"JUEGO NORMAL", "INICIAR CON SELECCIÓN", "Héroe", "Fase", "Escenario HD", "Héroes HD", "Pantalla", "Resolución HD", "Idioma", "Salir", "Sí", "No", "Flechas: elegir y cambiar", "Enter: confirmar    Esc: salir", {"Bárbaro: espada y fuerza", "Amazona: magia de fuego", "Enano: hacha y resistencia"}},
+    {"JEU NORMAL", "JOUER AVEC SÉLECTION", "Héros", "Niveau", "Décor HD", "Héros HD", "Plein écran", "Résolution HD", "Langue", "Quitter", "Oui", "Non", "Flèches : choisir et changer", "Entrée : valider    Échap : quitter", {"Barbare : épée et force", "Amazone : magie du feu", "Nain : hache et endurance"}}
 };
 static const char *IDIOMAS[4] = {"Português", "English", "Español", "Français"};
 static const char *HEROI_ARQ[3] = {"char_ax.png", "char_tyris.png", "char_gilius.png"};
@@ -200,7 +204,13 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
     SDL_GameController *pad = NULL;
     int sel = IT_MENUS, fim = -1, quadro = 0, heroi_ant = c->heroi, troca = 255;
     int item_y[N_IT];
-    for (int i = 0; i < N_IT; i++) item_y[i] = 166 + i * 49;
+#ifdef __ANDROID__
+    const int row_start = 166, row_step = 49;
+#else
+    const int row_start = 150, row_step = 45;
+#endif
+    for (int i = 0; i < N_IT; i++) item_y[i] = row_start + i * row_step;
+    if (c->resolucao != 6) c->resolucao = 4;
     if (c->idioma < 0 || c->idioma >= 4) c->idioma = 0;
     if (c->inicio < 0) c->inicio = 0;      /* "Início" agora é só a fase; menus = botão próprio */
     char nome[64];
@@ -290,6 +300,9 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             switch (sel) {
             case IT_HEROI: c->heroi = (c->heroi + 3 + mexe) % 3; break;
             case IT_INICIO: c->inicio = (c->inicio + 8 + mexe) % 8; break;
+            #ifndef __ANDROID__
+            case IT_RES: c->resolucao = c->resolucao == 6 ? 4 : 6; break;
+#endif
             case IT_IDIOMA: c->idioma = (c->idioma + 4 + mexe) % 4; break;
             case IT_FUNDO: c->hd_fundo = !c->hd_fundo; break;
             case IT_HDHEROI: c->hd_heroi = !c->hd_heroi; break;
@@ -332,7 +345,7 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             char v[64];
             const char *rot = "";
             const MenuText *t = &TEXTOS[c->idioma];
-            int y = 166 + i * 49, on = (i == sel);
+            int y = row_start + i * row_step, on = (i == sel);
             item_y[i] = y;
             v[0] = 0;
             switch (i) {
@@ -345,13 +358,16 @@ int ga_menu_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, GaMenuChoic
             case IT_FUNDO: rot = t->background; snprintf(v, sizeof v, "%s", c->hd_fundo ? t->yes : t->no); break;
             case IT_HDHEROI: rot = t->characters; snprintf(v, sizeof v, "%s", c->hd_heroi ? t->yes : t->no); break;
             case IT_TELA: rot = t->fullscreen; snprintf(v, sizeof v, "%s", c->tela_cheia ? t->yes : t->no); break;
+#ifndef __ANDROID__
+            case IT_RES: rot = t->resolution; snprintf(v, sizeof v, "%dx", c->resolucao); break;
+#endif
             case IT_IDIOMA: rot = t->language; snprintf(v, sizeof v, "%s", IDIOMAS[c->idioma]); break;
             case IT_SAIR: rot = t->exit; break;
             }
             if (on) {
                 unsigned pul = (unsigned)(90 + 40 * sin(quadro * 0.12));
-                rect(fb, 478, y - 6, MW - 498, 48, (pul << 24) | 0x00C89020u);
-                rect(fb, 478, y - 6, 4, 48, 0xFFFFD060u);
+                rect(fb, 478, y - 6, MW - 498, row_step - 1, (pul << 24) | 0x00C89020u);
+                rect(fb, 478, y - 6, 4, row_step - 1, 0xFFFFD060u);
             }
             const Fonte *label_font = &fg;
             if (texto_w(&fg, rot) > 410 || (v[0] && texto_w(&fg, rot) + texto_w(&fg, v) + 90 > 416)) label_font = &fp;

@@ -54,3 +54,5 @@ O Android oferece a opção **Baixar ou atualizar texturas HD** na tela inicial.
 O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. Enquanto o repositório estiver privado, o download sem autenticação não estará disponível. A opção **Novas versões** oferece o download do APK ou do ZIP Windows da release mais recente; a instalação é manual. A ROM deve ser escolhida pelo usuário e não faz parte dos pacotes.
 
 O menu de abertura oferece português, inglês, espanhol e francês. **Jogo normal** abre a sequência original; **Iniciar com seleção** usa o herói e a fase escolhidos. O idioma é guardado em `goldenaxe.cfg`. Sem o pacote HD, ele usa uma apresentação simples com fonte embutida.
+
+No PC, o menu oferece resolução interna HD 4× ou 6×; 6× exige mais processamento. A arte continua a do pacote HD instalado.
