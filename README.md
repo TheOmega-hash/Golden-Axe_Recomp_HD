@@ -56,3 +56,5 @@ O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Gol
 O menu de abertura oferece português, inglês, espanhol e francês. **Jogo normal** abre a sequência original; **Iniciar com seleção** usa o herói e a fase escolhidos. O idioma é guardado em `goldenaxe.cfg`. Sem o pacote HD, ele usa uma apresentação simples com fonte embutida.
 
 No PC, o menu oferece resolução interna HD 4× ou 6×; 6× exige mais processamento. A arte continua a do pacote HD instalado.
+
+O gerenciador de downloads no Windows oferece os cenários 6× opcionais para PC. Se instalados, o jogo os usa ao selecionar resolução HD 6×; os demais modos usam o pacote normal.

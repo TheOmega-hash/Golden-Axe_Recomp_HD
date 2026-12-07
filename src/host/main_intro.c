@@ -4727,6 +4727,7 @@ int main(int argc, char **argv)
     uint8_t *rom;
     long rom_size;
     FILE *f;
+    int hd_bg_custom = 0;
     int no_hd_tex_cli = 0;             /* --no-hd-tex da CLI (desliga o bg)  */
 
 #ifdef _WIN32
@@ -4944,7 +4945,7 @@ int main(int argc, char **argv)
                 if (*p == ',') p++;
             }
         }
-        else if (!strcmp(argv[i], "--hd-bg") && i + 1 < argc) h.hd_bg_dir = argv[++i];
+        else if (!strcmp(argv[i], "--hd-bg") && i + 1 < argc) { h.hd_bg_dir = argv[++i]; hd_bg_custom = 1; }
         else if (!strcmp(argv[i], "--hd-bg-on")) h.no_hd_bg = 0;
         else if (!strcmp(argv[i], "--no-hd-bg")) h.no_hd_bg = 1;
         else if (!strcmp(argv[i], "--hd-obj") && i + 1 < argc) h.hd_obj_dir = argv[++i];
@@ -5261,6 +5262,10 @@ int main(int argc, char **argv)
     } else if (dir_exists("data/hd_bg")) {
         h.hd_bg_dir = "data/hd_bg";
     }
+#ifndef __ANDROID__
+    if (!hd_bg_custom && h.hd_render_scale == 6 && access("data/hd_bg_pc_realesrgan/complete.ok", 0) == 0)
+        h.hd_bg_dir = "data/hd_bg_pc_realesrgan";
+#endif
     if (!h.hd_bg_on) {
         printf("[bg] fundo em PNG desligado (cfg/--no-hd-bg); F2/F3 religa em "
                "jogo\n");
@@ -5328,6 +5333,12 @@ int main(int argc, char **argv)
             if (h.menu_idioma != mc.idioma || h.hd_render_scale != mc.resolucao) {
                 h.menu_idioma = mc.idioma; h.hd_render_scale = mc.resolucao; cfg_note(&h);
             }
+#ifndef __ANDROID__
+            if (!hd_bg_custom && h.hd_render_scale == 6 && access("data/hd_bg_pc_realesrgan/complete.ok", 0) == 0)
+                h.hd_bg_dir = "data/hd_bg_pc_realesrgan";
+            else if (!hd_bg_custom && h.hd_render_scale != 6 && access("data/hd_bg_v8/stage7.png", 0) == 0)
+                h.hd_bg_dir = "data/hd_bg_v8";
+#endif
 
             h.hd_bg_on = mc.hd_fundo;
             h.vdp.objhd_off = !mc.hd_heroi;
