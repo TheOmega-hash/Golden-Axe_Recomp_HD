@@ -26,21 +26,40 @@ public final class RomSelectActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) return;
-        if (romFile().isFile()) {
-            new AlertDialog.Builder(this).setTitle("Golden Axe Recomp HD")
-                .setMessage("Usar a ROM já selecionada ou escolher outra?")
-                .setPositiveButton("Jogar", (dialog, which) -> startGame())
-                .setNeutralButton("Escolher ROM", (dialog, which) -> pickRom())
-                .setNegativeButton("Sair", (dialog, which) -> finish())
-                .setOnCancelListener(dialog -> finish()).show();
-        } else {
-            new AlertDialog.Builder(this).setTitle("Selecione sua ROM")
-                .setMessage("Escolha uma cópia própria do Golden Axe para Mega Drive, em formato BIN sem cabeçalho de 512 KB. O jogo não acompanha o aplicativo.")
-                .setPositiveButton("Escolher arquivo", (dialog, which) -> pickRom())
-                .setNegativeButton("Sair", (dialog, which) -> finish())
-                .setOnCancelListener(dialog -> finish()).show();
-        }
+        showMenu();
+    }
+    private void showMenu() {
+        String[] choices = {"Jogar", "Baixar ou atualizar texturas HD", "Novas versões", "Escolher ROM", "Sair"};
+        new AlertDialog.Builder(this).setTitle("Golden Axe Recomp HD")
+            .setItems(choices, (dialog, which) -> {
+                switch (which) {
+                    case 0: if (romFile().isFile()) startGame(); else pickRom(); break;
+                    case 1: downloadHd(); break;
+                    case 2: openReleases(); break;
+                    case 3: pickRom(); break;
+                    default: finish();
+                }
+            }).setOnCancelListener(dialog -> finish()).show();
+    }
+    private void downloadHd() {
+        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+        progress.setMessage("Preparando download..."); progress.setCancelable(false); progress.show();
+        new Thread(() -> {
+            try {
+                HdPackages.install(this, message -> runOnUiThread(() -> progress.setMessage(message)));
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setMessage("Texturas HD instaladas.")
+                    .setPositiveButton("OK", (d, w) -> showMenu()).show(); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { progress.dismiss(); new AlertDialog.Builder(this).setTitle("Download indisponível")
+                    .setMessage("Não foi possível instalar as texturas: " + e.getMessage())
+                    .setPositiveButton("OK", (d, w) -> showMenu()).show(); });
+            }
+        }).start();
+    }
+    private void openReleases() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases"))); }
+        catch (Exception e) { Toast.makeText(this, "Não foi possível abrir as versões.", Toast.LENGTH_LONG).show(); }
+        showMenu();
     }
     private void pickRom() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);

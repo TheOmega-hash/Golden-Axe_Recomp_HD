@@ -1,0 +1,81 @@
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$base = Split-Path -Parent $MyInvocation.MyCommand.Path
+$manifest = 'https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json'
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Golden Axe Recomp HD'
+$form.ClientSize = New-Object System.Drawing.Size(440,200)
+$form.StartPosition = 'CenterScreen'
+$label = New-Object System.Windows.Forms.Label
+$label.SetBounds(20,15,400,30)
+$label.Text = 'Downloads opcionais'
+$form.Controls.Add($label)
+$hd = New-Object System.Windows.Forms.Button
+$hd.SetBounds(20,50,400,38)
+$hd.Text = 'Baixar ou atualizar texturas HD'
+$form.Controls.Add($hd)
+$release = New-Object System.Windows.Forms.Button
+$release.SetBounds(20,95,400,38)
+$release.Text = 'Abrir página de novas versões'
+$form.Controls.Add($release)
+$play = New-Object System.Windows.Forms.Button
+$play.SetBounds(20,140,400,38)
+$play.Text = 'Continuar para o jogo'
+$form.Controls.Add($play)
+$release.Add_Click({ Start-Process 'https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases' })
+$play.Add_Click({ $form.Close() })
+$hd.Add_Click({
+  $temp = Join-Path $base ('hd-download-' + [Guid]::NewGuid().ToString('N'))
+  $keep = $false
+  try {
+    $hd.Enabled = $false
+    $label.Text = 'Consultando pacote HD...'; $form.Refresh()
+    $p = (Invoke-RestMethod -Uri $manifest -TimeoutSec 30).textures
+    if (-not $p -or $p.url -notmatch '^https://github\.com/TheOmega-hash/Golden-Axe-HD-Assets/releases/download/[A-Za-z0-9._/-]+\.zip$' -or $p.sha256 -notmatch '^[a-f0-9]{64}$' -or $p.size -lt 1 -or $p.size -gt 536870912) { throw 'Manifesto inválido.' }
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    $archive = Join-Path $temp 'pacote.zip'
+    $label.Text = 'Baixando texturas...'; $form.Refresh()
+    $client = New-Object System.Net.WebClient
+    try { $client.DownloadFile($p.url, $archive) } finally { $client.Dispose() }
+    if ((Get-Item -LiteralPath $archive).Length -ne $p.size -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $p.sha256) { throw 'A verificação do pacote falhou.' }
+    $label.Text = 'Instalando texturas...'; $form.Refresh()
+    $out = Join-Path $temp 'extraido'; New-Item -ItemType Directory $out | Out-Null
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+      $total = 0; $count = 0
+      foreach ($entry in $zip.Entries) {
+        if ($entry.FullName.EndsWith('/')) { continue }
+        $name = $entry.FullName; $count++; $total += $entry.Length
+        if ($count -gt 10000 -or $total -gt 1073741824 -or !$names.Add($name) -or $name.Contains('..') -or $name -notmatch '^data/(hd_bg_v8|hdobj|hd_tex|menu)/[A-Za-z0-9_./-]+\.(png|txt|ref)$') { throw 'Caminho ou tamanho inválido no pacote.' }
+        $dest = Join-Path $out ($name.Replace('/', '\'))
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest)
+      }
+    } finally { $zip.Dispose() }
+    $folders = @('hd_bg_v8','hdobj','hd_tex','menu')
+    foreach ($folder in $folders) { if (!(Test-Path -LiteralPath (Join-Path $out "data/$folder") -PathType Container)) { throw 'Pacote incompleto.' } }
+    $data = Join-Path $base 'data'; $backup = Join-Path $temp 'backup'
+    New-Item -ItemType Directory -Force $data,$backup | Out-Null
+    $done = New-Object 'System.Collections.Generic.List[string]'
+    try {
+      foreach ($folder in $folders) {
+        $old = Join-Path $data $folder; $saved = Join-Path $backup $folder
+        if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $saved }
+        try { Move-Item -LiteralPath (Join-Path $out "data/$folder") -Destination $old }
+        catch { if (Test-Path -LiteralPath $saved) { try { Move-Item -LiteralPath $saved -Destination $old } catch { $keep = $true } }; throw }
+        $done.Add($folder)
+      }
+    } catch {
+      for ($i=$done.Count-1; $i -ge 0; $i--) {
+        $old=Join-Path $data $done[$i]; $saved=Join-Path $backup $done[$i]
+        try { Remove-Item -LiteralPath $old -Recurse -Force; if (Test-Path -LiteralPath $saved) { Move-Item -LiteralPath $saved -Destination $old } } catch { $keep = $true }
+      }
+      throw
+    }
+    [Windows.Forms.MessageBox]::Show('Texturas HD instaladas.','Golden Axe') | Out-Null
+  } catch { [Windows.Forms.MessageBox]::Show(('Não foi possível instalar as texturas: ' + $_.Exception.Message),'Download indisponível') | Out-Null }
+  finally { if (!$keep -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }; $label.Text='Downloads opcionais'; $hd.Enabled=$true }
+})
+[void]$form.ShowDialog()

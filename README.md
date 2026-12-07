@@ -46,3 +46,9 @@ No Android: direcional, **ATAQUE**, **PULO**, **MAGIA**, **START** e opção HD 
 Projeto em desenvolvimento. Algumas correções foram exercitadas com testes controlados, mas ainda precisam de confirmação em partidas completas e em aparelhos Android. Veja também o código-fonte para as funcionalidades de diagnóstico.
 
 O código Java do SDL2 incluído em `android/goldenaxe/app/src/main/java/org/libsdl/app`, exceto `RomSelectActivity.java`, segue a licença em `SDL2-LICENSE.txt`. As dependências externas mantêm suas próprias licenças. Nenhuma licença geral para o código do projeto foi definida neste repositório.
+
+## Downloads opcionais
+
+O Android oferece a opção **Baixar ou atualizar texturas HD** na tela inicial. No Windows, o gerenciador aparece ao iniciar `goldenaxe.exe` sem argumentos; mantenha `downloads.ps1` junto ao executável. O pacote é baixado separadamente, validado por SHA-256 e instalado em `data/`.
+
+O endereço do manifesto é `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json`. Enquanto o repositório estiver privado, o download sem autenticação não estará disponível. A opção **Novas versões** abre a página de releases no navegador; a atualização automática ainda não está implementada. A ROM deve ser escolhida pelo usuário e não faz parte dos pacotes.

@@ -21,4 +21,5 @@ mkdir -p build
   src/decomp/ga_sound.c -L"$SDL2_ROOT/lib" -lmingw32 -lSDL2main -lSDL2 -lcomdlg32 -lm \
   -o build/goldenaxe.exe
 cp "$SDL2_ROOT/bin/SDL2.dll" build/SDL2.dll
+cp windows/downloads.ps1 build/downloads.ps1
 printf 'Compilado: build/goldenaxe.exe\n'

@@ -9,6 +9,7 @@
 !*.xml
 !*.sh
 !*.bat
+!*.ps1
 !/.gitignore
 !/.gitattributes
 !/README.md

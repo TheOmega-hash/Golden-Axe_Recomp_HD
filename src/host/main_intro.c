@@ -4687,6 +4687,26 @@ static int dump_all_run(const char *exe, const char *rom, const char *dir)
     return 0;
 }
 
+#ifdef _WIN32
+/* Gerenciador opcional junto ao executável; a execução por argumentos ignora-o. */
+static void windows_download_menu(void)
+{
+    wchar_t dir[32768], script[32768], cmd[33000];
+    DWORD n = GetModuleFileNameW(NULL, dir, 32768);
+    if (!n || n >= 32768) return;
+    wchar_t *sep = wcsrchr(dir, L'\\');
+    if (!sep) return;
+    *sep = 0;
+    if (swprintf(script, 32768, L"%ls\\downloads.ps1", dir) < 0 || GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES) return;
+    if (swprintf(cmd, 33000, L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%ls\"", script) < 0) return;
+    STARTUPINFOW si = {0}; PROCESS_INFORMATION pi = {0}; si.cb = sizeof si;
+    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, INFINITE); CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    }
+    SetCurrentDirectoryW(dir);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *rompath = "rom/Golden_Axe.bin";
@@ -4701,6 +4721,9 @@ int main(int argc, char **argv)
     FILE *f;
     int no_hd_tex_cli = 0;             /* --no-hd-tex da CLI (desliga o bg)  */
 
+#ifdef _WIN32
+    if (argc == 1) windows_download_menu();
+#endif
 #ifdef __ANDROID__
     ga_android_prepare();              /* copia os assets e entra na pasta */
 #endif
