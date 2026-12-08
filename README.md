@@ -6,7 +6,20 @@ A native C port based on the analysis and decompilation of Golden Axe for the Se
 
 ## ROM
 
-The tested version is a **524,288-byte** Mega Drive ROM in plain BIN format (no extra header). The ROM used during development has SHA-256 `f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905`. Other revisions have not been verified. Headered or interleaved `.smd` files must be converted by the user before use.
+Only **one exact ROM** works: **Golden Axe (World), revision 00**. Check your file before reporting a crash:
+
+| Field | Required value |
+| --- | --- |
+| Game / revision | Golden Axe (World), revision 00 (not Rev A) |
+| Serial in the header (offset `0x180`) | `GM 00054018-00` |
+| Size | 524,288 bytes (512 KB) |
+| Format | plain `.bin`/`.md`, no extra header, not interleaved |
+| CRC32 | `E8182B90` |
+| MD5 | `04d2c7da9aac3fbeadf6bb8ccd27b560` |
+| SHA-1 | `564e51f6b7fe5281f281d5fcb66767ab83ecf7b9` |
+| SHA-256 | `f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905` |
+
+**Other revisions (such as Rev A), hacks and trainers do not work.** The recompiled code reads the game data at fixed ROM addresses, so a different ROM can pass the size check and then **crash right after the SEGA logo**. If that happens, compare your ROM's CRC32 with the table above. Headered or interleaved `.smd` files must be converted to plain BIN by the user before use.
 
 - **Android:** when the app opens, pick your ROM with the file picker. It is copied to the app's private folder. On later launches you can play or choose another ROM. Uninstalling the app removes that copy.
 - **Windows:** place your ROM at `rom/Golden_Axe.bin`, pass `--rom "path/to/your-rom.bin"`, or choose the file in the dialog that opens when the default ROM is missing. Run the program from the project root.
