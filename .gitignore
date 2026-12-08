@@ -13,6 +13,8 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/AGENTS.md
+!/.claude/settings.json
 !/SDL2-LICENSE.txt
 !/android/goldenaxe/gradlew
 !/android/goldenaxe/gradle/wrapper/gradle-wrapper.jar
