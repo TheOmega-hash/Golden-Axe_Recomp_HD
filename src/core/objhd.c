@@ -17,6 +17,7 @@ typedef struct ObjImg {
     uint32_t shape, cores;            /* cores = 0: valid for any palette */
     char path[512];
     int tried;                        /* 1 = already tried to load               */
+    int meta_done;                    /* 1 = .txt (scale/offset/mask) already read */
     uint32_t *rgba;
     int w, h, scale, ox, oy;
     uint32_t mask;                    /* contorno 1x da pose (.txt, 4o campo)  */
@@ -154,29 +155,66 @@ int objhd_load_dir(ObjHd *o, const char *dir)
 }
 
 /* loads the image and .txt (scale ox oy). `boxw` serves as default. */
+/* Only the .txt of the pose (scale, offset and 1x outline): the blink silhouette search
+ * compares outlines of every pose and must not decode every PNG of the pack for that
+ * (the first white blink used to load ~500 MB in one frame). */
+static void meta(ObjHd *o, int i)
+{
+    ObjImg *im = &o->img[i];
+    char txt[512];
+    FILE *f;
+    if (im->meta_done) return;
+    im->meta_done = 1;
+    im->scale = 0; im->ox = im->oy = 0; im->mask = 0;
+    snprintf(txt, sizeof txt, "%s", im->path);
+    strcpy(txt + strlen(txt) - 4, ".txt");
+    if ((f = fopen(txt, "r"))) {
+        if (fscanf(f, "%d %d %d", &im->scale, &im->ox, &im->oy) != 3)
+            im->scale = 0;
+        else if (fscanf(f, "%x", &im->mask) != 1)
+            im->mask = 0;
+        fclose(f);
+    }
+}
+
 static ObjImg *get(ObjHd *o, int i, int boxw)
 {
     ObjImg *im = &o->img[i];
     if (!im->tried) {
-        char txt[512];
-        FILE *f;
         im->tried = 1;
+        meta(o, i);
         if (!ga_png_read_rgba(im->path, &im->rgba, &im->w, &im->h))
             im->rgba = NULL;
-        im->scale = 0; im->ox = im->oy = 0;
-        snprintf(txt, sizeof txt, "%s", im->path);
-        strcpy(txt + strlen(txt) - 4, ".txt");
-        if ((f = fopen(txt, "r"))) {
-            if (fscanf(f, "%d %d %d", &im->scale, &im->ox, &im->oy) != 3)
-                im->scale = 0;
-            else if (fscanf(f, "%x", &im->mask) != 1)
-                im->mask = 0;
-            fclose(f);
-        }
         if (im->scale <= 0 && im->rgba && boxw > 0)
             im->scale = im->w / boxw > 0 ? im->w / boxw : 1;
     }
     return im->rgba ? im : NULL;
+}
+
+/* Images needed for the first time in this frame: collected during a pass and decoded
+ * together on all cores (a magic brings several new images in the same frame and
+ * decoding them one by one caused a 30-40 ms hitch). Then the pass runs again with the
+ * same result as before. Different indices write different entries: thread-safe. */
+#define OBJ_PEND 64
+typedef struct { int n; int idx[OBJ_PEND]; int boxw[OBJ_PEND]; } Pend;
+
+static int pend_add(const ObjHd *o, Pend *p, int i, int boxw)
+{
+    if (i < 0 || o->img[i].tried) return 0;
+    for (int k = 0; k < p->n; k++) if (p->idx[k] == i) return 1;
+    if (p->n >= OBJ_PEND) return 0;             /* full: load now, in the pass */
+    p->idx[p->n] = i; p->boxw[p->n] = boxw; p->n++;
+    return 1;
+}
+
+static void pend_decode(ObjHd *o, Pend *p)
+{
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if(p->n > 1)
+#endif
+    for (int k = 0; k < p->n; k++)
+        get(o, p->idx[k], p->boxw[k]);
+    p->n = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -294,6 +332,8 @@ static int compose(const Vdp *v, int first, int count, int ox, int oy, Comp *c)
 
 int objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n)
 {
+    Pend pend;
+    pend.n = 0;
     memset(v->spr_hide, 0, sizeof v->spr_hide);
     v->objdraw_n = 0;
     if (!o) return 0;
@@ -319,11 +359,12 @@ int objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n)
                 if (r > 2 * g && r > 2 * b) flash = 0x01000000u | (c.tint & 0xFFFFFFu);
             }
         }
+        if (pend_add(o, &pend, idx, c.w)) { free(c.pix); continue; }   /* decoded below */
         im = idx >= 0 ? get(o, idx, c.w) : NULL;
         if (!im && c.tint && ((c.tint >> 16) & 0xFF) + ((c.tint >> 8) & 0xFF) + (c.tint & 0xFF) > 600) {
             /* bright blink silhouette: same pose by the outline, painted */
             for (int j = 0; j < o->n && !im; j++) {
-                if (!o->img[j].tried) get(o, j, 0);
+                meta(o, j);
                 if (o->img[j].mask && o->img[j].mask == c.mask) { im = get(o, j, c.w); mirror = 0; }
                 else if (o->img[j].mask && o->img[j].mask == c.mask_flip) { im = get(o, j, c.w); mirror = 1; }
             }
@@ -349,6 +390,10 @@ int objhd_frame(ObjHd *o, Vdp *v, const ObjHdInfo *info, int n)
         for (int k = 0; k < info[i].count; k++)
             v->spr_hide[info[i].first + k] = 1;
         free(c.pix);
+    }
+    if (pend.n) {                               /* new images: decode together, redo */
+        pend_decode(o, &pend);
+        return objhd_frame(o, v, info, n);
     }
     return v->objdraw_n;
 }
@@ -465,9 +510,12 @@ int objhd_plane(ObjHd *o, Vdp *v)
     static int16_t comp[PH][PW];
     static int stk[PW * PH][2];
     static int16_t extm[PH][PW];                   /* edge cells (lines 0-2/25+) connected */
-    int nx, ny, vs, n = 0, RT;
+    int nx, ny, vs, vr0, n = 0, RT;
     uint32_t base;
     if (v->pa_hide_on) { memset(v->pa_hide, 0, sizeof v->pa_hide); v->pa_hide_on = 0; }
+    Pend pend;
+    int objdraw0 = v->objdraw_n;               /* to redo the pass after decoding */
+    pend.n = 0;
     if (!o || !o->n || v->objdraw_n >= VDP_MAX_OBJDRAW) return 0;
     vdp_plane_size(v, &nx, &ny);
     if (nx <= 0 || ny < R1 || nx > PW || ny > PH || nx * ny > 8192) return 0;
@@ -475,10 +523,28 @@ int objhd_plane(ObjHd *o, Vdp *v)
     vs = (int)v->vsram[0];
     base = vdp_plane_a_base(v);
     RT = ny < 28 ? ny : 28;
+    /* Two search windows. Row r of the arrays below is plane row (vr0 + r) % ny.
+     * Window 0 (vr0 = 0): plane rows 3..24, the window every image of the pack was captured
+     * with - keeps all the magic that already matched.
+     * Window 1 (vr0 = first plane row on SCREEN), only when the plane is scrolled vertically:
+     * window 0 then looks at rows above the screen and cuts the magic in another place
+     * (stage 1, vsram 128: Gilius' lightning level 4 never matched). It only looks at cells
+     * that window 0 did not replace. GA_PA_JANELA=0/1 forces a single window (tests). */
+    int vt = (((vs % (ny * 8)) + ny * 8) % (ny * 8)) >> 3;
+    for (int janela = 0; janela < 2; janela++) {
+    {
+        static int forca = -2;
+        if (forca == -2) { const char *s = getenv("GA_PA_JANELA"); forca = s ? atoi(s) : -1; }
+        if (forca >= 0 && janela != forca) continue;
+        if (janela == 1 && !vt) break;
+        vr0 = janela ? vt : 0;
+    }
     for (int cy = 0; cy < RT; cy++)
         for (int cx = 0; cx < nx; cx++) {
-            uint16_t e = rw(v, base + (uint32_t)(cy * nx + cx) * 2u);
+            uint16_t e = rw(v, base + (uint32_t)(((vr0 + cy) % ny) * nx + cx) * 2u);
             int vazio = 1;
+            if (v->pa_hide_on && v->pa_hide[(((vr0 + cy) % ny) * nx + cx) & 8191])
+                e = 0;                          /* already replaced by window 0 */
             if (e & 0x7FF) {
                 const uint8_t *p = &v->vram[((uint32_t)(e & 0x7FF) << 5) & 0xFFFF];
                 for (int i = 0; i < 32; i++) if (p[i]) { vazio = 0; break; }
@@ -561,9 +627,10 @@ int objhd_plane(ObjHd *o, Vdp *v)
                 }
             }
             idx = find(o, h, 0);
+            if (pend_add(o, &pend, idx, (x1 - x0 + 1) * 8)) continue;   /* decoded below */
             im = idx >= 0 ? get(o, idx, (x1 - x0 + 1) * 8) : NULL;
             /* position on SCREEN: plane A moves with scrolling (render: plane = screen - hs, screen + vs) */
-            py = y0 * 8 - vs;
+            py = (vr0 + y0) * 8 - vs;
             py = ((py % (ny * 8)) + ny * 8) % (ny * 8);
             if (py >= 224) py -= ny * 8;
             {
@@ -584,7 +651,8 @@ int objhd_plane(ObjHd *o, Vdp *v)
                 if (log) printf("[pa] forma %08X %dx%d células %d tela %d,%d %s\n", h, x1 - x0 + 1,
                                 y1 - y0 + 1, k, px, py, im ? "HD" : "sem imagem");
             }
-            if (getenv("GA_PA_SAVE") && (!im || (getenv("GA_PA_SAVE_EXT") && (ex0 != x0 || ey0 != y0 || ex1 != x1 || ey1 != y1)))) {   /* capture: form without image -> <dir>/<form>.png (1x) */
+            if (vr0 == vt && getenv("GA_PA_SAVE")   /* capture: only the window that is the screen */ &&
+                (!im || (getenv("GA_PA_SAVE_EXT") && (ex0 != x0 || ey0 != y0 || ex1 != x1 || ey1 != y1)))) {   /* capture: form without image -> <dir>/<form>.png (1x) */
                 static uint32_t vistas[2048];
                 static int nvis;
                 int ja = 0;
@@ -629,9 +697,15 @@ int objhd_plane(ObjHd *o, Vdp *v)
             for (int y = ey0; y <= ey1; y++)
                 for (int x = ex0; x <= ex1; x++)
                     if (comp[y][x] == n - 1 || extm[y][x] == n - 1) {
-                        v->pa_hide[(y * nx + x) & 8191] = 1;
+                        v->pa_hide[(((vr0 + y) % ny) * nx + x) & 8191] = 1;
                         v->pa_hide_on = 1;
                     }
         }
+    }
+    if (pend.n) {                               /* new images: decode together, redo */
+        pend_decode(o, &pend);
+        v->objdraw_n = objdraw0;
+        return objhd_plane(o, v);
+    }
     return n;
 }

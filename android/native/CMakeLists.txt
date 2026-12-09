@@ -27,6 +27,6 @@ add_library(main SHARED
 set_property(TARGET main PROPERTY C_STANDARD 11)
 target_include_directories(main PRIVATE ${GA}/src/core ${GA}/src/host ${GA}/src/decomp)
 # the decompiled 68000 code expects SIGNED char, as on PC (ARM defaults to unsigned)
-target_compile_options(main PRIVATE -O2 -fsigned-char -Wno-unused-parameter
+target_compile_options(main PRIVATE -O2 -fopenmp -fsigned-char -Wno-unused-parameter
     -Wno-implicit-function-declaration -Wno-int-conversion -Wno-incompatible-pointer-types)
-target_link_libraries(main PRIVATE SDL2 m log android)
+target_link_libraries(main PRIVATE SDL2 m log android -fopenmp -static-openmp)

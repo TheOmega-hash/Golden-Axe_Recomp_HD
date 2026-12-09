@@ -19,6 +19,22 @@ import java.util.zip.CRC32;
 public final class RomSelectActivity extends Activity {
     private static final int PICK_ROM = 81;
     private static final long ROM_SIZE = 524288;
+    /* Only revision 00 works: the recompiled code reads the game data at fixed ROM addresses,
+     * so Rev A, hacks and trainers pass the size/header checks and crash after the SEGA logo. */
+    private static final long ROM_CRC = 0xE8182B90L;
+    private static long crc32(File f) throws Exception {
+        CRC32 c = new CRC32();
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[32768]; int n;
+            while ((n = in.read(b)) != -1) c.update(b, 0, n);
+        }
+        return c.getValue();
+    }
+    private static String wrongRom(long crc) {
+        return String.format("This ROM is not supported (CRC32 %08X).\n\n"
+            + "Golden Axe Recomp needs Golden Axe (World), revision 00: CRC32 E8182B90, 512 KB BIN without header.\n\n"
+            + "Other revisions (Rev A), hacks and trainers do not work: the recompiled code expects the data of revision 00.", crc);
+    }
     private File romFile() {
         File base = getExternalFilesDir(null);
         if (base == null) base = getFilesDir();
@@ -26,7 +42,7 @@ public final class RomSelectActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        showMenu();
+        if (oldHdPack()) askHdUpdate(); else showMenu();
         checkForUpdate();
     }
     private void showMenu() {
@@ -34,12 +50,31 @@ public final class RomSelectActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Golden Axe Recomp HD")
             .setItems(choices, (dialog, which) -> {
                 switch (which) {
-                    case 0: if (romFile().isFile()) startGame(); else pickRom(); break;
+                    case 0:
+                        if (!romFile().isFile()) { pickRom(); break; }
+                        long crc;
+                        try { crc = crc32(romFile()); } catch (Exception e) { crc = -1; }
+                        if (crc == ROM_CRC) startGame(); else error(wrongRom(crc & 0xFFFFFFFFL));
+                        break;
                     case 1: downloadHd(); break;
                     case 2: pickRom(); break;
                     default: finish();
                 }
             }).setOnCancelListener(dialog -> finish()).show();
+    }
+    /* Texture pack N carries data/hdobj/pack-N.ok: an installed older pack lacks it. */
+    private boolean oldHdPack() {
+        File base = getExternalFilesDir(null);
+        if (base == null) base = getFilesDir();
+        File hdobj = new File(new File(base, "data"), "hdobj");
+        return hdobj.isDirectory() && !new File(hdobj, "pack-2.ok").isFile();
+    }
+    private void askHdUpdate() {
+        new AlertDialog.Builder(this).setTitle("HD textures update")
+            .setMessage("New HD textures are available (Gilius lightning in HD). Download now?")
+            .setPositiveButton("Download", (d, w) -> downloadHd())
+            .setNegativeButton("Later", (d, w) -> showMenu())
+            .setOnCancelListener(d -> showMenu()).show();
     }
     private void downloadHd() {
         android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
@@ -134,6 +169,8 @@ public final class RomSelectActivity extends Activity {
                 if (in.skip(0x100) != 0x100 || in.read() != 'S' || in.read() != 'E' || in.read() != 'G' || in.read() != 'A')
                     throw new Exception("Invalid file: Mega Drive header not found.");
             }
+            long crc = crc32(part);
+            if (crc != ROM_CRC) throw new Exception(wrongRom(crc));
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             startGame();
         } catch (Exception e) {

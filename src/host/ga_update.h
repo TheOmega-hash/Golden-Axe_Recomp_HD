@@ -6,7 +6,7 @@
 #ifndef GA_UPDATE_H
 #define GA_UPDATE_H
 
-#define GA_APP_VERSION "0.8"     /* version of this build; compared with the latest release tag */
+#define GA_APP_VERSION "0.9"     /* version of this build; compared with the latest release tag */
 
 enum { GA_UPD_HD = 0, GA_UPD_PC6, GA_UPD_RELEASE, GA_UPD_CHECK, GA_UPD_N };
 enum { GA_UPD_IDLE = 0, GA_UPD_RUN, GA_UPD_DONE, GA_UPD_ERROR };

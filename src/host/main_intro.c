@@ -5101,6 +5101,34 @@ int main(int argc, char **argv)
     if (memcmp(rom + 0x100, "SEGA", 4) != 0) {
         fprintf(stderr, "[erro] Cabeçalho de Mega Drive não encontrado.\n"); free(rom); return 1;
     }
+    {   /* Only the REV 00 dump works: the decompiled code reads the game data at fixed ROM
+         * addresses, so another revision (Rev A) or a hack passes the size/header checks and
+         * then jumps to garbage right after the SEGA logo. GA_ANY_ROM=1 skips the check (tests). */
+        uint32_t crc = 0xFFFFFFFFu;
+        for (long i = 0; i < rom_size; i++) {
+            crc ^= rom[i];
+            for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+        }
+        crc = ~crc;
+        if (crc != 0xE8182B90u && !getenv("GA_ANY_ROM")) {
+            char serial[15], msg[640];
+            for (int i = 0; i < 14; i++) {
+                char c = (char)rom[0x180 + i];
+                serial[i] = (c >= 32 && c < 127) ? c : '?';
+            }
+            serial[14] = 0;
+            snprintf(msg, sizeof msg,
+                     "This ROM is not supported (CRC32 %08X, serial %s).\n\n"
+                     "Golden Axe Recomp needs Golden Axe (World), revision 00: serial GM 00054018-00, "
+                     "CRC32 E8182B90, 512 KB BIN without header.\n\n"
+                     "Other revisions (Rev A), hacks and trainers do not work: the recompiled code "
+                     "expects the data of revision 00.", (unsigned)crc, serial);
+            fprintf(stderr, "[erro] %s\n", msg);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Golden Axe Recomp HD - wrong ROM", msg, NULL);
+            free(rom);
+            return 1;
+        }
+    }
     printf("[intro] ROM %s (%ld bytes)\n", rompath, rom_size);
     h.rom = rom;
     h.rom_size = rom_size;

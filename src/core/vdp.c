@@ -54,6 +54,21 @@ __attribute__((weak)) int ga_smoke_additive(const struct GaSmoke *s)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+/* Multithreaded render (vdp_render splits the screen rows between threads).
+ * Caches written during the frame must be safe:
+ *  - pattern/CRAM hashes: all computed at the start of the frame (read-only after);
+ *  - texture lookup cache: one per thread, invalidated by g_hd_gen (new frame or new pack);
+ *  - filtered samples: allocation under g_filt_lock (values are deterministic).
+ * GA_THREADS=N sets the thread count (1 = old single-thread path). */
+static unsigned g_hd_gen = 1;
+static _Thread_local uint32_t tl_rkey[1024];
+static _Thread_local unsigned tl_rgen[1024];
+static _Thread_local const struct VdpHdTex *tl_rval[1024];
+static volatile int g_filt_lock;
 #include <dirent.h>
 
 /* Valores de registradores do boot do Golden Axe (tabela em $D64). */
@@ -343,6 +358,7 @@ static void hd_insert(Vdp *v, int idx) {
 
 void vdp_hd_tex_clear(Vdp *v) {
     if (!v) return;
+    g_hd_gen++;                                  /* drop per-thread lookups */
     if (v->hd_hash) {
         free(v->hd_hash);
         v->hd_hash = NULL;
@@ -442,14 +458,14 @@ static const VdpHdTex *hd_resolve_uncached(const Vdp *v, uint16_t pattern, uint8
 /* VRAM/CRAM and the packet are constants during a render. It even reuses pixel neighbor misses; the frame start invalidates all slots. */
 static const VdpHdTex *hd_resolve(const Vdp *v, uint16_t pattern, uint8_t pal,
                                  uint8_t flip, int dy, HdCell *out) {
-    Vdp *m = (Vdp *)v;
     uint32_t key = hd_key(pattern, pal, flip, (uint8_t)dy) + 1u;
     unsigned slot = (key * 2654435761u) >> 22;
-    if (m->hd_resolved_key[slot] != key) {
-        m->hd_resolved[slot] = hd_resolve_uncached(v, pattern, pal, flip, dy, out);
-        m->hd_resolved_key[slot] = key;
+    if (tl_rgen[slot] != g_hd_gen || tl_rkey[slot] != key) {
+        tl_rval[slot] = hd_resolve_uncached(v, pattern, pal, flip, dy, out);
+        tl_rkey[slot] = key;
+        tl_rgen[slot] = g_hd_gen;
     }
-    out->tex = m->hd_resolved[slot];
+    out->tex = tl_rval[slot];
     return out->tex;
 }
 
@@ -597,9 +613,14 @@ static int hd_cell_sample(const Vdp *v, const HdCell *hc, int rx, int ry, int S,
     if (!hd_cell_varies(v, hc, S))
         return hd_cell_sample_uncached(v, hc, rx, ry, S, out);
     if (t->filtered_scale != S) {
-        free(t->filtered);
-        t->filtered = (uint32_t *)calloc((size_t)D * D, sizeof(uint32_t));
-        t->filtered_scale = S;
+        while (__sync_lock_test_and_set(&g_filt_lock, 1)) { }
+        if (t->filtered_scale != S) {
+            free(t->filtered);
+            t->filtered = (uint32_t *)calloc((size_t)D * D, sizeof(uint32_t));
+            __sync_synchronize();
+            t->filtered_scale = S;
+        }
+        __sync_lock_release(&g_filt_lock);
     }
     if (!t->filtered)
         return hd_cell_sample_uncached(v, hc, rx, ry, S, out);
@@ -2451,9 +2472,16 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
      * (animation upload) between frames. The same applies to CRAM (magic/damage
      * flash), which decides the `_c` variant of the key. */
     if (v->hd_count) {
-        memset(v->pat_hash_ok, 0, sizeof v->pat_hash_ok);
-        memset(v->hd_cram_ok, 0, sizeof v->hd_cram_ok);
-        memset(v->hd_resolved_key, 0, sizeof v->hd_resolved_key);
+        /* computed up front: the threads below only read them */
+        for (int p = 0; p < 2048; p++) {
+            v->pat_hash[p] = hd_pattern_hash(v, (uint16_t)p);
+            v->pat_hash_ok[p] = 1;
+        }
+        for (int l = 0; l < 4; l++) {
+            v->hd_cram[l] = hd_cram_hash_calc(v, (uint8_t)l);
+            v->hd_cram_ok[l] = 1;
+        }
+        g_hd_gen++;
     }
 
     int pnx, pny;
@@ -2491,6 +2519,22 @@ int vdp_render(Vdp *v, uint32_t *fb, int w, int h)
     }
     const int objtag = objhd && v->tag_cap >= bw * bh;
 
+    int nthreads = 1;
+#ifdef _OPENMP
+    {
+        static int nth = -1;
+        if (nth < 0) {
+            const char *s = getenv("GA_THREADS");
+            nth = s ? atoi(s) : omp_get_num_procs();
+            if (nth > 8) nth = 8;
+            if (nth < 1) nth = 1;
+        }
+        nthreads = (v->hd_dump_on || bh < 16) ? 1 : nth;   /* dump marks keys: single thread */
+    }
+#endif
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 2) reduction(+:drawn_total) num_threads(nthreads) if(nthreads > 1)
+#endif
     for (int by = 0; by < bh; ++by) {
         /* vertical scroll: R11 bit 2 = 0 -> full screen, with VSRAM[0] for plane A
      * and VSRAM[1] for plane B (case of title/options);

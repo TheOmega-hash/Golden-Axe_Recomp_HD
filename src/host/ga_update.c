@@ -136,8 +136,10 @@ int ga_update_newer(char *tag, int tag_size)
 int ga_update_pack_installed(int which)
 {
     if (which) return GetFileAttributesW(L"data/hd_bg_pc_realesrgan/complete.ok") != INVALID_FILE_ATTRIBUTES;
+    /* pack-N.ok ships inside texture pack N: an older pack counts as missing, so the game
+     * offers the download again (pack 2 = Gilius lightning in HD). */
     return GetFileAttributesW(L"data/hd_bg_v8") != INVALID_FILE_ATTRIBUTES &&
-           GetFileAttributesW(L"data/hdobj") != INVALID_FILE_ATTRIBUTES;
+           GetFileAttributesW(L"data/hdobj/pack-2.ok") != INVALID_FILE_ATTRIBUTES;
 }
 
 void ga_update_restart(void)

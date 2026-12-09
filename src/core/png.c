@@ -160,15 +160,21 @@ static uint32_t bits(BitIn *b, int n) {
     return v;
 }
 
+/* Canonical Huffman + fast table: the next HUFF_FAST bits resolve almost every code
+ * in one lookup (entry = len << 9 | symbol, 0 = longer code -> bit-by-bit path).
+ * The bit-by-bit decode alone cost ~16 ms per small HD image. */
+#define HUFF_FAST 10
 typedef struct {
     uint16_t counts[16];
     uint16_t syms[288];
+    uint16_t fast[1 << HUFF_FAST];
 } Huff;
 
 static int huff_build(Huff *h, const uint8_t *lens, int n) {
     int i, left;
     uint16_t offs[16];
     memset(h->counts, 0, sizeof h->counts);
+    memset(h->fast, 0, sizeof h->fast);
     for (i = 0; i < n; i++) h->counts[lens[i]]++;
     if (h->counts[0] == n) return 0;            /* tudo zero: tabela vazia */
     h->counts[0] = 0;
@@ -182,11 +188,38 @@ static int huff_build(Huff *h, const uint8_t *lens, int n) {
     for (i = 1; i < 15; i++) offs[i + 1] = (uint16_t)(offs[i] + h->counts[i]);
     for (i = 0; i < n; i++)
         if (lens[i]) h->syms[offs[lens[i]]++] = (uint16_t)i;
+    {   /* fast table: codes of up to HUFF_FAST bits, stored bit-reversed (LSB first) */
+        int code = 0, idx = 0, len, q;
+        for (len = 1; len < 16; len++) {
+            for (q = 0; q < h->counts[len]; q++, code++) {
+                if (len <= HUFF_FAST) {
+                    int rev = 0, c = code, r;
+                    for (r = 0; r < len; r++) { rev = (rev << 1) | (c & 1); c >>= 1; }
+                    for (; rev < (1 << HUFF_FAST); rev += 1 << len)
+                        h->fast[rev] = (uint16_t)((len << 9) | h->syms[idx + q]);
+                }
+            }
+            idx += h->counts[len];
+            code <<= 1;
+        }
+    }
     return 0;
 }
 
-static int huff_decode(BitIn *b, const Huff *h) {
+static inline int huff_decode(BitIn *b, const Huff *h) {
     int code = 0, first = 0, index = 0, len;
+    while (b->bitcnt < HUFF_FAST && b->pos < b->len) {
+        b->bitbuf |= (uint32_t)b->src[b->pos++] << b->bitcnt;
+        b->bitcnt += 8;
+    }
+    {
+        uint16_t e = h->fast[b->bitbuf & ((1u << HUFF_FAST) - 1u)];
+        if (e && (int)(e >> 9) <= b->bitcnt) {
+            b->bitbuf >>= (e >> 9);
+            b->bitcnt -= (int)(e >> 9);
+            return e & 511;
+        }
+    }
     for (len = 1; len < 16; len++) {
         code |= (int)bits(b, 1);
         if (b->err) return -1;
@@ -225,6 +258,7 @@ static int inflate_block(BitIn *b, uint8_t **out, uint32_t *out_len,
         if (b->err) return 0;
         if (type == 0) {                        /* STORED */
             uint32_t n;
+            b->pos -= (uint32_t)(b->bitcnt >> 3); /* whole bytes read ahead go back */
             b->bitbuf = 0; b->bitcnt = 0;       /* alinha no byte */
             if (b->pos + 4 > b->len) return 0;
             n = (uint32_t)b->src[b->pos] | ((uint32_t)b->src[b->pos + 1] << 8);
@@ -331,9 +365,9 @@ static int inflate_block(BitIn *b, uint8_t **out, uint32_t *out_len,
 }
 
 static int zlib_inflate(const uint8_t *src, uint32_t len, uint8_t **out,
-                        uint32_t *out_len) {
+                        uint32_t *out_len, uint32_t size_hint) {
     BitIn b;
-    uint32_t cap = 1u << 16;
+    uint32_t cap = size_hint > (1u << 16) ? size_hint : (1u << 16);   /* final size: no realloc */
     uint8_t *buf = malloc(cap);
     if (!buf) return 0;
     b.src = src; b.len = len; b.pos = 0; b.bitbuf = 0; b.bitcnt = 0; b.err = 0;
@@ -448,7 +482,7 @@ int ga_png_read_rgba(const char *path, uint32_t **out_rgba, int *out_w,
         uint32_t y;
 
         if (!channels) { free(file); free(idat); return 0; }
-        if (!zlib_inflate(idat, idat_len, &raw, &raw_len)) {
+        if (!zlib_inflate(idat, idat_len, &raw, &raw_len, need)) {
             free(file); free(idat);
             return 0;
         }
