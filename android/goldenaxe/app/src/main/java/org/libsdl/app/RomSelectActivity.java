@@ -62,12 +62,12 @@ public final class RomSelectActivity extends Activity {
                 }
             }).setOnCancelListener(dialog -> finish()).show();
     }
-    /* Texture pack N carries data/hdobj/pack-N.ok: an installed older pack lacks it. */
+    /* Texture pack N carries data/hdobj/pack-N.txt: an installed older pack lacks it. */
     private boolean oldHdPack() {
         File base = getExternalFilesDir(null);
         if (base == null) base = getFilesDir();
         File hdobj = new File(new File(base, "data"), "hdobj");
-        return hdobj.isDirectory() && !new File(hdobj, "pack-2.ok").isFile();
+        return hdobj.isDirectory() && !new File(hdobj, "pack-2.txt").isFile();
     }
     private void askHdUpdate() {
         new AlertDialog.Builder(this).setTitle("HD textures update")
