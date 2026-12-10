@@ -64,11 +64,21 @@ The SDL2 Java code included in `android/goldenaxe/app/src/main/java/org/libsdl/a
 
 The game runs without any HD pack. On Windows everything happens inside the title menu, with no extra windows:
 
-- **HD textures:** if the pack is not installed, the HD options show "No". Turning one of them on asks once to download the pack (about 150 MB); after the download and the SHA-256 check, the game restarts with HD enabled.
+- **HD textures:** if the pack is not installed, the HD options show "No". Turning one of them on asks once to download the pack (about 240 MB); after the download and the SHA-256 check, the game restarts with HD enabled.
 - **6× backgrounds (PC):** choosing the 6× HD resolution without this pack asks to download it (about 230 MB).
 - **New versions:** when a newer release exists, a single pop-up offers to download it; the ZIP is saved to the Downloads folder and installed manually.
 
 Downloads are done by `downloads.ps1` (keep it next to `goldenaxe.exe`), which runs hidden, verifies the package against the manifest at `https://raw.githubusercontent.com/TheOmega-hash/Golden-Axe-HD-Assets/main/manifest.json` and installs it into `data/`. On Android, the start screen offers HD texture downloads and automatically checks for new versions. The ROM is always chosen by the user and is never part of the packs.
+
+### Manual install of the HD textures (Windows)
+
+If the in-game download fails (firewall, proxy, slow connection), install the pack by hand:
+
+1. Download `Golden-Axe-HD-Textures-2.zip` from the [latest release](https://github.com/TheOmega-hash/Golden-Axe_Recomp_HD/releases/latest).
+2. Extract it **into the game folder** (the folder with `goldenaxe.exe`). It creates/updates the `data` folder: `data/hd_bg_v8`, `data/hdobj`, `data/hd_tex` and `data/menu`. Allow overwriting old files.
+3. Check that `data/hdobj/pack-2.txt` exists, then start the game and turn HD on (F6 or the menu).
+
+On Android, use **Download or update HD textures** on the start screen (the app folder is not reachable by most file managers).
 
 The title menu is available in English, Portuguese, Spanish and French. **Normal game** starts the original sequence; **Start with selection** uses the hero and stage chosen in the menu. The language is saved in `goldenaxe.cfg`. Without the HD pack, the menu uses a simple presentation with a built-in font.
 
